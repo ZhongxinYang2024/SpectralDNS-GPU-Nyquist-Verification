@@ -1,0 +1,57 @@
+original: dealiased nonlinear term vs. Fourier convolution reference
+original: 42/42 nonlinear-term reference records passed; max relative L2=6.3925328e-07
+original: inviscid energy and helicity conservation
+Conservation run manuscript_primary_3_2_N128_dt0.001_T2
+original: RK4 step 400/2000
+original: RK4 step 800/2000
+original: RK4 step 1200/2000
+original: RK4 step 1600/2000
+original: RK4 step 2000/2000
+original: max energy drift=0.0029916849; max helicity drift=0.0050378306; solver pass=False
+original: reproduction pass=True
+repaired: dealiased nonlinear term vs. Fourier convolution reference
+repaired: 42/42 nonlinear-term reference records passed; max relative L2=6.3838952e-07
+repaired: inviscid energy and helicity conservation
+Conservation run manuscript_primary_3_2_N128_dt0.001_T2
+repaired: RK4 step 400/2000
+repaired: RK4 step 800/2000
+repaired: RK4 step 1200/2000
+repaired: RK4 step 1600/2000
+repaired: RK4 step 2000/2000
+repaired: max energy drift=9.3390342e-08; max helicity drift=1.3402266e-07; solver pass=True
+repaired: Nyquist-plane exclusion in 3/2 dealiasing
+{"repaired_cases": 9, "repaired_passes": 9, "repaired_max_excluded_fraction": 0.0, "original_z_cases": 3, "original_z_negative_controls": 3, "original_z_roundtrip_range": [0.024236417752828355, 0.051004487328528865]}
+repaired: reproduction pass=True
+
+Table R1. Verification results for the 3/2-padding case study.
+
+| Check | Original implementation | Repaired implementation |
+| --- | --- | --- |
+| Dealiased nonlinear term vs. Fourier convolution reference | 42/42 passed. Max. relative L2 error: 6.39e-07. | 42/42 passed. Max. relative L2 error: 6.38e-07. |
+| Nyquist-plane exclusion in 3/2 dealiasing | 3/3 z-targeted cases exposed the defect. | 9/9 passed. Max. excluded-plane residual fraction: 0. |
+| Inviscid energy and helicity conservation | Failed. Max. relative drift: energy 2.99e-03, helicity 5.04e-03. | Passed. Max. relative drift: energy 9.34e-08, helicity 1.34e-07. |
+
+Nonlinear-term reference tolerance (relative L2): 2e-05.
+Conservation run: 128^3 grid, dt=0.001, T=2, RK4 on cuda. Drift tolerances: energy 5e-05, helicity 5e-05.
+
+Saved Table R1 to reproduced-3_2-only-work-20261214\table_r1.md
+original: dealiased nonlinear term vs. Fourier convolution reference
+original: 21/21 nonlinear-term reference records passed; max relative L2=5.0563405e-07
+original: reproduction pass=True
+repaired: dealiased nonlinear term vs. Fourier convolution reference
+repaired: 21/21 nonlinear-term reference records passed; max relative L2=5.0468356e-07
+repaired: Nyquist-plane exclusion in 3/2 dealiasing
+{"repaired_cases": 9, "repaired_passes": 9, "repaired_max_excluded_fraction": 0.0, "original_z_cases": 3, "original_z_negative_controls": 3, "original_z_roundtrip_range": [0.01713773689876075, 0.05100449302671366]}
+repaired: reproduction pass=True
+
+Table R1. Verification results for the 3/2-padding case study.
+
+| Check | Original implementation | Repaired implementation |
+| --- | --- | --- |
+| Dealiased nonlinear term vs. Fourier convolution reference | 21/21 passed. Max. relative L2 error: 5.06e-07. | 21/21 passed. Max. relative L2 error: 5.05e-07. |
+| Nyquist-plane exclusion in 3/2 dealiasing | 3/3 z-targeted cases exposed the defect. | 9/9 passed. Max. excluded-plane residual fraction: 0. |
+| Inviscid energy and helicity conservation | Not run. | Not run. |
+
+Nonlinear-term reference tolerance (relative L2): 2e-05.
+
+Saved Table R1 to C:\Users\Lenovo\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{230b7f74-842c-416f-a19e-8f485f227e8b}\Temp\nyquist-3_2-cpu-4bru5e8e\table_r1.md

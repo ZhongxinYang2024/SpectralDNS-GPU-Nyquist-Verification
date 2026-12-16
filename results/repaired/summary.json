@@ -1,0 +1,45 @@
+{
+  "implementation": "repaired",
+  "scope": "full",
+  "direct_convolution": {
+    "records": 42,
+    "passed": 42,
+    "max_relative_l2": 6.383895213335083e-07
+  },
+  "reproduction_pass": true,
+  "conservation": {
+    "run_id": "manuscript_primary_3_2_N128_dt0.001_T2",
+    "run_family": "manuscript_primary",
+    "method": "3_2",
+    "device": "cuda",
+    "N": 128,
+    "dt": 0.001,
+    "T": 2.0,
+    "max_abs_relative_E_drift": 9.339034166903483e-08,
+    "final_abs_relative_E_drift": 8.904397639678763e-08,
+    "max_abs_relative_H_drift": 1.340226604224873e-07,
+    "final_abs_relative_H_drift": 1.3154115690428373e-07,
+    "max_normalized_divergence": 2.793933942571616e-07,
+    "max_energy_rhs_transfer": 1.622797505558684e-08,
+    "max_helicity_rhs_transfer": 4.840421440938571e-09,
+    "final_state_change_ratio": 1.3330436657508202,
+    "max_mean_mode_abs": 0.0,
+    "elapsed_seconds": 312.66557760024443,
+    "completed_steps": 2000,
+    "required_steps": 2000,
+    "pass": true,
+    "status": "pass",
+    "resolution_warning": true
+  },
+  "nyquist": {
+    "repaired_cases": 9,
+    "repaired_passes": 9,
+    "repaired_max_excluded_fraction": 0.0,
+    "original_z_cases": 3,
+    "original_z_negative_controls": 3,
+    "original_z_roundtrip_range": [
+      0.024236417752828355,
+      0.051004487328528865
+    ]
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "implementation": "original",
+  "scope": "full",
+  "direct_convolution": {
+    "records": 42,
+    "passed": 42,
+    "max_relative_l2": 6.392532843240206e-07
+  },
+  "reproduction_pass": true,
+  "conservation": {
+    "run_id": "manuscript_primary_3_2_N128_dt0.001_T2",
+    "run_family": "manuscript_primary",
+    "method": "3_2",
+    "device": "cuda",
+    "N": 128,
+    "dt": 0.001,
+    "T": 2.0,
+    "max_abs_relative_E_drift": 0.0029916849343832796,
+    "final_abs_relative_E_drift": 0.0029916849343832796,
+    "max_abs_relative_H_drift": 0.00503783056426244,
+    "final_abs_relative_H_drift": 0.00503783056426244,
+    "max_normalized_divergence": 2.7911848333398904e-07,
+    "max_energy_rhs_transfer": 0.0002735706100628986,
+    "max_helicity_rhs_transfer": 0.00012696894615712062,
+    "final_state_change_ratio": 1.3323177321159285,
+    "max_mean_mode_abs": 0.0,
+    "elapsed_seconds": 318.19753949996084,
+    "completed_steps": 2000,
+    "required_steps": 2000,
+    "pass": false,
+    "status": "fail",
+    "resolution_warning": true
+  }
+}

@@ -1,0 +1,224 @@
+{
+  "statement": "This deterministic helical initial condition is generated independently of src/InitialC.py.",
+  "base_seed": 20260924,
+  "sigma": 0.6,
+  "amplitude_envelope": {
+    "center": 4.0,
+    "width": 1.5,
+    "formula": "exp(-0.5*((|k|-4.0)/1.5)^2)"
+  },
+  "target_energy": 0.5,
+  "mode_selection_rule": "2 <= |k| <= 6; representative has first nonzero component in (kz, ky, kx) positive",
+  "representative_mode_count": 449,
+  "full_signed_mode_count": 898,
+  "raw_weighted_spectral_energy": 266.56614227077495,
+  "normalization_factor": 0.043309434061224894,
+  "normalized_weighted_spectral_energy_complex128": 0.5,
+  "checks_by_N": {
+    "64": {
+      "E0": 0.49999999947613377,
+      "H0": 2.6373643187980633,
+      "rho_H": 0.5887837434112458,
+      "k_rms": 4.479342969425711,
+      "roundtrip_relative_l2": 3.351019834537598e-07,
+      "normalized_spectral_divergence": 1.430606145286239e-08,
+      "relative_energy_normalization_error": 1.0477324563495927e-09,
+      "mean_mode_abs": 0.0,
+      "finite": true
+    },
+    "128": {
+      "E0": 0.49999999947613377,
+      "H0": 2.6373643187980633,
+      "rho_H": 0.5887837434112457,
+      "k_rms": 4.479342969425712,
+      "roundtrip_relative_l2": 3.5328952922792116e-07,
+      "normalized_spectral_divergence": 1.430606145286239e-08,
+      "relative_energy_normalization_error": 1.0477324563495927e-09,
+      "mean_mode_abs": 0.0,
+      "finite": true
+    }
+  },
+  "initial_rhs_relative_rates": {
+    "64:3_2": 1.5881813325768577,
+    "128:3_2": 1.588181247489435
+  },
+  "gates": [
+    {
+      "N": 64,
+      "method": "",
+      "metric": "roundtrip_relative_l2",
+      "value": 3.351019834537598e-07,
+      "threshold": 5e-06,
+      "comparison": "<=",
+      "pass": true,
+      "status": "pass",
+      "notes": ""
+    },
+    {
+      "N": 64,
+      "method": "",
+      "metric": "normalized_spectral_divergence",
+      "value": 1.430606145286239e-08,
+      "threshold": 5e-06,
+      "comparison": "<=",
+      "pass": true,
+      "status": "pass",
+      "notes": ""
+    },
+    {
+      "N": 64,
+      "method": "",
+      "metric": "relative_energy_normalization_error",
+      "value": 1.0477324563495927e-09,
+      "threshold": 5e-06,
+      "comparison": "<=",
+      "pass": true,
+      "status": "pass",
+      "notes": ""
+    },
+    {
+      "N": 64,
+      "method": "",
+      "metric": "abs_rho_H_lower",
+      "value": 0.5887837434112458,
+      "threshold": 0.2,
+      "comparison": ">=",
+      "pass": true,
+      "status": "pass",
+      "notes": ""
+    },
+    {
+      "N": 64,
+      "method": "",
+      "metric": "abs_rho_H_upper",
+      "value": 0.5887837434112458,
+      "threshold": 0.9,
+      "comparison": "<=",
+      "pass": true,
+      "status": "pass",
+      "notes": ""
+    },
+    {
+      "N": 64,
+      "method": "",
+      "metric": "mean_mode_abs",
+      "value": 0.0,
+      "threshold": 0.0,
+      "comparison": "==",
+      "pass": true,
+      "status": "pass",
+      "notes": ""
+    },
+    {
+      "N": 64,
+      "method": "",
+      "metric": "finite_values_ok",
+      "value": 1.0,
+      "threshold": 1.0,
+      "comparison": "==",
+      "pass": true,
+      "status": "pass",
+      "notes": ""
+    },
+    {
+      "N": 64,
+      "method": "3_2",
+      "metric": "initial_rhs_relative_rate",
+      "value": 1.5881813325768577,
+      "threshold": 0.01,
+      "comparison": ">=",
+      "pass": true,
+      "status": "pass",
+      "notes": ""
+    },
+    {
+      "N": 128,
+      "method": "",
+      "metric": "roundtrip_relative_l2",
+      "value": 3.5328952922792116e-07,
+      "threshold": 5e-06,
+      "comparison": "<=",
+      "pass": true,
+      "status": "pass",
+      "notes": ""
+    },
+    {
+      "N": 128,
+      "method": "",
+      "metric": "normalized_spectral_divergence",
+      "value": 1.430606145286239e-08,
+      "threshold": 5e-06,
+      "comparison": "<=",
+      "pass": true,
+      "status": "pass",
+      "notes": ""
+    },
+    {
+      "N": 128,
+      "method": "",
+      "metric": "relative_energy_normalization_error",
+      "value": 1.0477324563495927e-09,
+      "threshold": 5e-06,
+      "comparison": "<=",
+      "pass": true,
+      "status": "pass",
+      "notes": ""
+    },
+    {
+      "N": 128,
+      "method": "",
+      "metric": "abs_rho_H_lower",
+      "value": 0.5887837434112457,
+      "threshold": 0.2,
+      "comparison": ">=",
+      "pass": true,
+      "status": "pass",
+      "notes": ""
+    },
+    {
+      "N": 128,
+      "method": "",
+      "metric": "abs_rho_H_upper",
+      "value": 0.5887837434112457,
+      "threshold": 0.9,
+      "comparison": "<=",
+      "pass": true,
+      "status": "pass",
+      "notes": ""
+    },
+    {
+      "N": 128,
+      "method": "",
+      "metric": "mean_mode_abs",
+      "value": 0.0,
+      "threshold": 0.0,
+      "comparison": "==",
+      "pass": true,
+      "status": "pass",
+      "notes": ""
+    },
+    {
+      "N": 128,
+      "method": "",
+      "metric": "finite_values_ok",
+      "value": 1.0,
+      "threshold": 1.0,
+      "comparison": "==",
+      "pass": true,
+      "status": "pass",
+      "notes": ""
+    },
+    {
+      "N": 128,
+      "method": "3_2",
+      "metric": "initial_rhs_relative_rate",
+      "value": 1.588181247489435,
+      "threshold": 0.01,
+      "comparison": ">=",
+      "pass": true,
+      "status": "pass",
+      "notes": ""
+    }
+  ],
+  "overall_initial_pass": true
+}
