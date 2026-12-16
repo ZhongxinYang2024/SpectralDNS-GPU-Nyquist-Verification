@@ -1,0 +1,33 @@
+--- a/NSeq.py
++++ b/NSeq.py
+@@ -30,10 +30,11 @@
+     ## convective term
+     Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), dtype = torch.complex64).to(Uh.device)
+     ## padding # dealias, significant
+-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1] = Uh[..., 0:pad_start, 0:pad_start, :]
+-    Uh_pad[..., 0:pad_start, pad_end:   , 0:pad_start+1] = Uh[..., 0:pad_start, pad_end:   , :]
+-    Uh_pad[..., pad_end:   , 0:pad_start, 0:pad_start+1] = Uh[..., pad_end:   , 0:pad_start, :]
+-    Uh_pad[..., pad_end:   , pad_end:   , 0:pad_start+1] = Uh[..., pad_end:   , pad_end:   , :]
++    # Strict even-grid convention: exclude exact x/y/z Nyquist planes.
++    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start] = Uh[..., 0:pad_start, 0:pad_start, 0:pad_start]
++    Uh_pad[..., 0:pad_start, pad_end:   , 0:pad_start] = Uh[..., 0:pad_start, pad_end:   , 0:pad_start]
++    Uh_pad[..., pad_end:   , 0:pad_start, 0:pad_start] = Uh[..., pad_end:   , 0:pad_start, 0:pad_start]
++    Uh_pad[..., pad_end:   , pad_end:   , 0:pad_start] = Uh[..., pad_end:   , pad_end:   , 0:pad_start]
+ 
+     # compute vorticity
+     cross_r = torch.cross(KKp.unsqueeze(0), Uh_pad.real, dim=-4)
+@@ -47,10 +48,10 @@
+     Wh_pad = rFFT3d_torch_user(W_pad)  # shape [1, 3, Np, Np, Np //2 + 1]
+ 
+     Wh = torch.zeros_like(Uh, device=Uh.device)
+-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1]
+-    Wh[..., 0:pad_start, pad_end:   , :] = Wh_pad[..., 0:pad_start, pad_end:   , 0:pad_start+1]
+-    Wh[..., pad_end:   , 0:pad_start, :] = Wh_pad[..., pad_end:   , 0:pad_start, 0:pad_start+1]
+-    Wh[..., pad_end:   , pad_end:   , :] = Wh_pad[..., pad_end:   , pad_end:   , 0:pad_start+1]
++    Wh[..., 0:pad_start, 0:pad_start, 0:pad_start] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start]
++    Wh[..., 0:pad_start, pad_end:   , 0:pad_start] = Wh_pad[..., 0:pad_start, pad_end:   , 0:pad_start]
++    Wh[..., pad_end:   , 0:pad_start, 0:pad_start] = Wh_pad[..., pad_end:   , 0:pad_start, 0:pad_start]
++    Wh[..., pad_end:   , pad_end:   , 0:pad_start] = Wh_pad[..., pad_end:   , pad_end:   , 0:pad_start]
+ 
+     residual +=   (apply_projection(Wh.real, KK, inv_K2_safe) + 1j * apply_projection(Wh.imag, KK, inv_K2_safe))
+ 
