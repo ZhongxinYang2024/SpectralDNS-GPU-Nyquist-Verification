@@ -9,5 +9,5 @@ Sections 1 and 4 of the [Nyquist example](workflow.md) illustrate the two templa
 
 ## Diagnostic feedback and revision request
 
-> For [candidate], [passing check and result]. In [failing check and conditions], [observed failure]. Inspection shows [relevant implementation detail or suspected cause]. Revise [specific part] to [required behavior] while preserving [interface].
+> For [candidate], [passing check and result]. In [failing check and conditions], [observed failure and measured values relative to the acceptance criteria]. Please investigate the cause using these results and the current implementation, and revise the code while preserving [interface].
 
