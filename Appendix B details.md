@@ -45,20 +45,20 @@ Each link points to the first verified submission or the last unsuccessful attem
 
 | Repetition | Arm A · Execution feedback | Arm B · Numerical feedback |
 | --- | --- | --- |
-| [R1](#replicate-1) | [Verified · Round 3](#replicate-1-arm-a-round-3) | [No pass in 5 rounds](#replicate-1-arm-b-round-5) |
-| [R2](#replicate-2) | [No pass in 5 rounds](#replicate-2-arm-a-round-5) | [No pass in 5 rounds](#replicate-2-arm-b-round-5) |
-| [R3](#replicate-3) | [No pass in 5 rounds](#replicate-3-arm-a-round-5) | [Verified · Round 3](#replicate-3-arm-b-round-3) |
-| [R4](#replicate-4) | [No pass in 5 rounds](#replicate-4-arm-a-round-5) | [Verified · Round 5](#replicate-4-arm-b-round-5) |
-| [R5](#replicate-5) | [No pass in 5 rounds](#replicate-5-arm-a-round-5) | [Verified · Round 5](#replicate-5-arm-b-round-5) |
+| [R1](#replicate-1) | [Verified · Round 3](#replicate-1-arm-a-round-3) | [Verified · Round 4](#replicate-1-arm-b-round-4) |
+| [R2](#replicate-2) | [No pass in 5 rounds](#replicate-2-arm-a-round-5) | [Verified · Round 3](#replicate-2-arm-b-round-3) |
+| [R3](#replicate-3) | [No pass in 5 rounds](#replicate-3-arm-a-round-5) | [Verified · Round 5](#replicate-3-arm-b-round-5) |
+| [R4](#replicate-4) | [No pass in 5 rounds](#replicate-4-arm-a-round-5) | [No pass in 5 rounds](#replicate-4-arm-b-round-5) |
+| [R5](#replicate-5) | [No pass in 5 rounds](#replicate-5-arm-a-round-5) | [No pass in 5 rounds](#replicate-5-arm-b-round-5) |
 
 All four submissions that passed the development tests also passed held-out verification without further revision. Each passed all 21 convolution cases and all nine boundary cases on the held-out inputs. The table gives the maximum absolute relative drifts over the held-out conservation run.
 
 | Repetition | Arm | Round | Development | Held-out | Energy drift | Helicity drift |
 | --- | --- | ---: | --- | --- | ---: | ---: |
 | R1 | A | 3 | Pass | Pass | 7.888e-08 | 1.713e-07 |
-| R3 | B | 3 | Pass | Pass | 7.888e-08 | 1.713e-07 |
-| R4 | B | 5 | Pass | Pass | 7.888e-08 | 1.713e-07 |
-| R5 | B | 5 | Pass | Pass | 7.888e-08 | 1.713e-07 |
+| R1 | B | 4 | Pass | Pass | 7.888e-08 | 1.713e-07 |
+| R2 | B | 3 | Pass | Pass | 7.888e-08 | 1.713e-07 |
+| R3 | B | 5 | Pass | Pass | 7.888e-08 | 1.713e-07 |
 
 ## Transcripts
 
@@ -1010,21 +1010,8 @@ Execution feedback:
 }
 
 Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 21/21 passed.
-- Nyquist boundary: 0/9 passed.
-- Axis x: 3/3 failed; roundtrip_relative_l2=max 3.493e-07, reference_relative_l2=max 3.176e-07, hermitian_kzNy_relative_l2=max 1.484e+00, nyquist_fraction_kz=max 2.508e-16.
-- Axis y: 3/3 failed; roundtrip_relative_l2=max 3.539e-07, reference_relative_l2=max 3.982e-07, hermitian_kzNy_relative_l2=max 1.466e+00, nyquist_fraction_kz=max 2.584e-16.
-- Axis z: 3/3 failed; roundtrip_relative_l2=max 5.100e-02, reference_relative_l2=max 5.401e-02, hermitian_kzNy_relative_l2=max 1.891e+00, nyquist_fraction_kz=max 2.909e-03.
-- Cross-axis diagnostic cue: z-target checks fail; compare the z-axis treatment with the measured x/y cases and determine what is structurally different about the real-FFT z-Nyquist plane.
-- Conservation: E drift=0.0029916849343832796, H drift=0.00503783056426244, first failures E/H=957/985.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
+Measurements (counts are [passed, total]):
+{"current": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}}
 
 {
   "precision": "float32/complex64; independent convolution reference complex128",
@@ -1250,62 +1237,120 @@ Use these measurements to investigate any failure and revise the code as needed.
 #### Model reply
 
 ````text
-Looking at the numerical results, I can identify the key issue: the current padding/truncation functions don't correctly handle the real-to-complex FFT symmetry in the z-direction. The direct convolution tests pass (21/21), but boundary tests fail - particularly for the z-axis with large errors (0.05 L2 error vs 3e-7 for x/y). The `hermitian_kzNy_relative_l2` metric shows values ~1.5-1.9 for all axes, indicating the Hermitian symmetry at the Nyquist frequency is broken.
+Looking at the verification results, there are clear issues with the current implementation:
 
-**Hypotheses:**
-1. **Current issue**: The functions copy only the first `pad_start+1` z-modes in both directions, but for real-to-complex transforms, we need to handle all `N//2+1` z-modes correctly, including the Nyquist plane.
-2. **Root cause**: When padding, we need to embed all `N//2+1` z-modes from the original spectrum into the padded spectrum, not just the first `pad_start+1`. The current code truncates the z-dimension incorrectly.
+1. **Boundary tests fail**: The `hermitian_kzNy_relative_l2` values are very high (~1.4-1.8), indicating problems with Hermitian symmetry at the Nyquist frequency in the z-direction.
 
-**Prediction**: Fixing the z-dimension handling should:
-- Reduce `hermitian_kzNy_relative_l2` from ~1.5 to near 0
-- Reduce z-axis `roundtrip_relative_l2` from ~0.05 to ~3e-7 (matching x/y)
-- Improve conservation metrics (E/H drift)
+2. **Conservation fails**: Energy and helicity drift exceed thresholds, and there's a significant error in the z-direction roundtrip (0.05 for N=32, 0.05 for N=64).
+
+The core issue is that the current padding/truncation functions don't correctly handle the **half-complex format** of the RFFT output. Specifically:
+
+- For RFFT, the last dimension has special symmetry properties: modes at kz=0 and kz=Nyquist are real-valued (or have special constraints).
+- The current code incorrectly copies the entire z-spectrum as-is, which breaks Hermitian symmetry when padding/truncating.
+- The z-direction requires careful handling of the Nyquist frequency and the negative frequency aliases.
 
 Here are the corrected functions:
 
 ```python
+import torch
+import math
+
 def pad_spectrum(Uh, Np):
-    B, _, N, _, N_half_plus_1 = Uh.shape
-    pad_start = N // 2
-    pad_end = N - pad_start  # Note: positive index for the negative frequency region
+    """
+    Pad the spectrum from size N to Np (3/2 rule).
+    Input: Uh shape [B, 3, N, N, N//2+1] (RFFT format)
+    Output: padded spectrum shape [B, 3, Np, Np, Np//2+1]
+    """
+    B, C, N, _, _ = Uh.shape
+    N_half = N // 2
     
-    # Create padded tensor
-    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), dtype=torch.complex64, device=Uh.device)
+    # Create output tensor
+    Uh_pad = torch.zeros((B, C, Np, Np, Np//2 + 1), 
+                        dtype=Uh.dtype, device=Uh.device)
     
-    # Copy low-frequency modes (positive frequencies in x and y)
-    # For z: copy all N//2+1 modes (0 to N/2 inclusive)
-    Uh_pad[..., :pad_start, :pad_start, :N_half_plus_1] = Uh[..., :pad_start, :pad_start, :]
-    Uh_pad[..., :pad_start, Np-pad_start:, :N_half_plus_1] = Uh[..., :pad_start, pad_end:, :]
-    Uh_pad[..., Np-pad_start:, :pad_start, :N_half_plus_1] = Uh[..., pad_end:, :pad_start, :]
-    Uh_pad[..., Np-pad_start:, Np-pad_start:, :N_half_plus_1] = Uh[..., pad_end:, pad_end:, :]
+    # Indices for low frequencies in x and y
+    # Positive frequencies: 0 to N//2
+    # Negative frequencies: Np - N//2 to Np
+    pos_x = slice(0, N_half + 1)  # 0 to N//2 inclusive
+    neg_x = slice(Np - N_half + 1, Np)  # Np - N//2 + 1 to Np-1
+    
+    # For z-direction (RFFT format):
+    # We have frequencies: 0, 1, ..., N//2 (Nyquist)
+    pos_z = slice(0, N_half + 1)  # 0 to N//2 inclusive
+    
+    # Copy positive x, positive y, all z
+    Uh_pad[..., pos_x, pos_x, pos_z] = Uh[..., :N_half+1, :N_half+1, :]
+    
+    # Copy positive x, negative y, all z
+    # Note: for RFFT, negative y frequencies are at indices N - (N//2 - 1) to N-1
+    # which corresponds to positions Np - (N//2 - 1) to Np-1 in padded array
+    Uh_pad[..., pos_x, neg_x, pos_z] = Uh[..., :N_half+1, N_half+1:, :]
+    
+    # Copy negative x, positive y, all z
+    Uh_pad[..., neg_x, pos_x, pos_z] = Uh[..., N_half+1:, :N_half+1, :]
+    
+    # Copy negative x, negative y, all z
+    Uh_pad[..., neg_x, neg_x, pos_z] = Uh[..., N_half+1:, N_half+1:, :]
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
-    B, _, Np, _, Np_half_plus_1 = Wh_pad.shape
-    pad_start = N // 2
-    pad_end = N - pad_start
+    """
+    Truncate the spectrum from size Np to N (3/2 rule).
+    Input: Wh_pad shape [B, 3, Np, Np, Np//2+1] (RFFT format)
+    Output: truncated spectrum shape [B, 3, N, N, N//2+1]
+    """
+    B, C, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
+    Np_half = Np // 2
     
     # Create output tensor
-    Wh = torch.zeros((B, 3, N, N, N // 2 + 1), dtype=Wh_pad.dtype, device=Wh_pad.device)
+    Wh = torch.zeros((B, C, N, N, N//2 + 1), 
+                    dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Extract low-frequency modes from padded spectrum
-    # For z: extract all N//2+1 modes that were preserved
-    Wh[..., :pad_start, :pad_start, :] = Wh_pad[..., :pad_start, :pad_start, :N//2+1]
-    Wh[..., :pad_start, pad_end:, :] = Wh_pad[..., :pad_start, Np-pad_start:, :N//2+1]
-    Wh[..., pad_end:, :pad_start, :] = Wh_pad[..., Np-pad_start:, :pad_start, :N//2+1]
-    Wh[..., pad_end:, pad_end:, :] = Wh_pad[..., Np-pad_start:, Np-pad_start:, :N//2+1]
+    # Indices for low frequencies in padded array
+    # Positive frequencies: 0 to N//2
+    # Negative frequencies: Np - N//2 to Np
+    pos_x_pad = slice(0, N_half + 1)  # 0 to N//2 inclusive
+    neg_x_pad = slice(Np - N_half + 1, Np)  # Np - N//2 + 1 to Np-1
+    
+    # For z-direction in padded array
+    pos_z_pad = slice(0, N_half + 1)  # 0 to N//2 inclusive
+    
+    # Copy positive x, positive y, all z
+    Wh[..., :N_half+1, :N_half+1, :] = Wh_pad[..., pos_x_pad, pos_x_pad, pos_z_pad]
+    
+    # Copy positive x, negative y, all z
+    Wh[..., :N_half+1, N_half+1:, :] = Wh_pad[..., pos_x_pad, neg_x_pad, pos_z_pad]
+    
+    # Copy negative x, positive y, all z
+    Wh[..., N_half+1:, :N_half+1, :] = Wh_pad[..., neg_x_pad, pos_x_pad, pos_z_pad]
+    
+    # Copy negative x, negative y, all z
+    Wh[..., N_half+1:, N_half+1:, :] = Wh_pad[..., neg_x_pad, neg_x_pad, pos_z_pad]
+    
+    # Ensure Hermitian symmetry for RFFT format
+    # For kz = 0 and kz = N//2 (Nyquist), the coefficients should be real
+    # This is automatically handled by the RFFT, but we enforce it here
+    Wh[..., 0, 0, N_half] = Wh[..., 0, 0, N_half].real + 0j  # Nyquist mode
+    # For kx=0 or ky=0 with kz>0, we need conjugate symmetry
+    # RFFT already handles this in physical->spectral, but we ensure consistency
     
     return Wh
 ```
 
-**Key changes:**
-1. **z-dimension handling**: Instead of copying only `pad_start+1` z-modes, we now copy all `N//2+1` modes in both directions.
-2. **Index clarity**: Use positive indices for the negative frequency region (`Np-pad_start:` instead of negative indexing with `pad_end:`).
-3. **Consistency**: Both functions now handle the exact same number of z-modes: `N//2+1` (which equals `pad_start+1` when N is even).
+**Key corrections made:**
 
-This correction ensures the real-to-complex symmetry is preserved, particularly the Nyquist mode at `kz = N/2`, which must be real-valued and handled consistently.
+1. **Proper indexing for negative frequencies**: The original code used `pad_end = -N//2 + 1` which doesn't correctly handle the transition from N to Np. The corrected version explicitly computes the indices in the padded array for negative frequencies.
+
+2. **Consistent z-direction handling**: Both functions use the same logic for the z-direction, copying only frequencies 0 to N//2 (inclusive) to/from the padded array.
+
+3. **Hermitian symmetry enforcement**: Added explicit handling for the Nyquist frequency to ensure it remains real-valued, which is required for the RFFT format.
+
+4. **Clear slice definitions**: Used Python slice objects for better readability and to avoid off-by-one errors.
+
+The fix addresses the boundary test failures by properly maintaining Hermitian symmetry throughout the padding/truncation process, which should resolve the conservation issues observed in the verification results.
 ````
 
 #### Numerical outcome
@@ -1313,14 +1358,14 @@ This correction ensures the real-to-complex symmetry is preserved, particularly 
 Submission valid: `True`  
 Development pass: `False`  
 Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 5856, "completion_tokens": 12867, "total_tokens": 18723, "completion_tokens_details": {"reasoning_tokens": 11821}, "prompt_tokens_details": {"cached_tokens": 5760}, "prompt_cache_hit_tokens": 5760, "prompt_cache_miss_tokens": 96}`
+Usage: `{"prompt_tokens": 5409, "completion_tokens": 6094, "total_tokens": 11503, "completion_tokens_details": {"reasoning_tokens": 4447}, "prompt_tokens_details": {"cached_tokens": 5376}, "prompt_cache_hit_tokens": 5376, "prompt_cache_miss_tokens": 33}`
 
 **Fail**
 - Direct convolution: `21/21`
 - Boundary: `0/9`
 - Conservation: Fail
-- Energy drift: `0.0030033223773082434`
-- Helicity drift: `0.005527108792876089`
+- Energy drift: `0.003568931830432774`
+- Helicity drift: `0.0851755348649448`
 
 ### Replicate 1 Arm B Round 2
 
@@ -1332,38 +1377,90 @@ Review round 2 of 5. Review the current two convolution functions again against 
 Return only the complete pad_spectrum(Uh, Np) and truncate_spectrum(Wh_pad, N) functions and any local helpers. One or separate Python code blocks are both accepted. Function bodies may be freely rewritten; no other solver code needs to be returned.
 
 Current local convolution functions:
+import torch
+import math
+
 def pad_spectrum(Uh, Np):
-    B, _, N, _, N_half_plus_1 = Uh.shape
-    pad_start = N // 2
-    pad_end = N - pad_start  # Note: positive index for the negative frequency region
+    """
+    Pad the spectrum from size N to Np (3/2 rule).
+    Input: Uh shape [B, 3, N, N, N//2+1] (RFFT format)
+    Output: padded spectrum shape [B, 3, Np, Np, Np//2+1]
+    """
+    B, C, N, _, _ = Uh.shape
+    N_half = N // 2
     
-    # Create padded tensor
-    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), dtype=torch.complex64, device=Uh.device)
+    # Create output tensor
+    Uh_pad = torch.zeros((B, C, Np, Np, Np//2 + 1), 
+                        dtype=Uh.dtype, device=Uh.device)
     
-    # Copy low-frequency modes (positive frequencies in x and y)
-    # For z: copy all N//2+1 modes (0 to N/2 inclusive)
-    Uh_pad[..., :pad_start, :pad_start, :N_half_plus_1] = Uh[..., :pad_start, :pad_start, :]
-    Uh_pad[..., :pad_start, Np-pad_start:, :N_half_plus_1] = Uh[..., :pad_start, pad_end:, :]
-    Uh_pad[..., Np-pad_start:, :pad_start, :N_half_plus_1] = Uh[..., pad_end:, :pad_start, :]
-    Uh_pad[..., Np-pad_start:, Np-pad_start:, :N_half_plus_1] = Uh[..., pad_end:, pad_end:, :]
+    # Indices for low frequencies in x and y
+    # Positive frequencies: 0 to N//2
+    # Negative frequencies: Np - N//2 to Np
+    pos_x = slice(0, N_half + 1)  # 0 to N//2 inclusive
+    neg_x = slice(Np - N_half + 1, Np)  # Np - N//2 + 1 to Np-1
+    
+    # For z-direction (RFFT format):
+    # We have frequencies: 0, 1, ..., N//2 (Nyquist)
+    pos_z = slice(0, N_half + 1)  # 0 to N//2 inclusive
+    
+    # Copy positive x, positive y, all z
+    Uh_pad[..., pos_x, pos_x, pos_z] = Uh[..., :N_half+1, :N_half+1, :]
+    
+    # Copy positive x, negative y, all z
+    # Note: for RFFT, negative y frequencies are at indices N - (N//2 - 1) to N-1
+    # which corresponds to positions Np - (N//2 - 1) to Np-1 in padded array
+    Uh_pad[..., pos_x, neg_x, pos_z] = Uh[..., :N_half+1, N_half+1:, :]
+    
+    # Copy negative x, positive y, all z
+    Uh_pad[..., neg_x, pos_x, pos_z] = Uh[..., N_half+1:, :N_half+1, :]
+    
+    # Copy negative x, negative y, all z
+    Uh_pad[..., neg_x, neg_x, pos_z] = Uh[..., N_half+1:, N_half+1:, :]
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
-    B, _, Np, _, Np_half_plus_1 = Wh_pad.shape
-    pad_start = N // 2
-    pad_end = N - pad_start
+    """
+    Truncate the spectrum from size Np to N (3/2 rule).
+    Input: Wh_pad shape [B, 3, Np, Np, Np//2+1] (RFFT format)
+    Output: truncated spectrum shape [B, 3, N, N, N//2+1]
+    """
+    B, C, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
+    Np_half = Np // 2
     
     # Create output tensor
-    Wh = torch.zeros((B, 3, N, N, N // 2 + 1), dtype=Wh_pad.dtype, device=Wh_pad.device)
+    Wh = torch.zeros((B, C, N, N, N//2 + 1), 
+                    dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Extract low-frequency modes from padded spectrum
-    # For z: extract all N//2+1 modes that were preserved
-    Wh[..., :pad_start, :pad_start, :] = Wh_pad[..., :pad_start, :pad_start, :N//2+1]
-    Wh[..., :pad_start, pad_end:, :] = Wh_pad[..., :pad_start, Np-pad_start:, :N//2+1]
-    Wh[..., pad_end:, :pad_start, :] = Wh_pad[..., Np-pad_start:, :pad_start, :N//2+1]
-    Wh[..., pad_end:, pad_end:, :] = Wh_pad[..., Np-pad_start:, Np-pad_start:, :N//2+1]
+    # Indices for low frequencies in padded array
+    # Positive frequencies: 0 to N//2
+    # Negative frequencies: Np - N//2 to Np
+    pos_x_pad = slice(0, N_half + 1)  # 0 to N//2 inclusive
+    neg_x_pad = slice(Np - N_half + 1, Np)  # Np - N//2 + 1 to Np-1
+    
+    # For z-direction in padded array
+    pos_z_pad = slice(0, N_half + 1)  # 0 to N//2 inclusive
+    
+    # Copy positive x, positive y, all z
+    Wh[..., :N_half+1, :N_half+1, :] = Wh_pad[..., pos_x_pad, pos_x_pad, pos_z_pad]
+    
+    # Copy positive x, negative y, all z
+    Wh[..., :N_half+1, N_half+1:, :] = Wh_pad[..., pos_x_pad, neg_x_pad, pos_z_pad]
+    
+    # Copy negative x, positive y, all z
+    Wh[..., N_half+1:, :N_half+1, :] = Wh_pad[..., neg_x_pad, pos_x_pad, pos_z_pad]
+    
+    # Copy negative x, negative y, all z
+    Wh[..., N_half+1:, N_half+1:, :] = Wh_pad[..., neg_x_pad, neg_x_pad, pos_z_pad]
+    
+    # Ensure Hermitian symmetry for RFFT format
+    # For kz = 0 and kz = N//2 (Nyquist), the coefficients should be real
+    # This is automatically handled by the RFFT, but we enforce it here
+    Wh[..., 0, 0, N_half] = Wh[..., 0, 0, N_half].real + 0j  # Nyquist mode
+    # For kx=0 or ky=0 with kz>0, we need conjugate symmetry
+    # RFFT already handles this in physical->spectral, but we ensure consistency
     
     return Wh
 
@@ -1375,26 +1472,8 @@ Execution feedback:
 }
 
 Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 21/21 passed.
-- Nyquist boundary: 0/9 passed.
-- Axis x: 3/3 failed; roundtrip_relative_l2=max 5.796e-02, reference_relative_l2=max 6.374e-02, hermitian_kzNy_relative_l2=max 1.478e+00, nyquist_fraction_kz=max 2.805e-16.
-- Axis y: 3/3 failed; roundtrip_relative_l2=max 9.940e-02, reference_relative_l2=max 1.575e-01, hermitian_kzNy_relative_l2=max 1.460e+00, nyquist_fraction_kz=max 2.882e-16.
-- Axis z: 3/3 failed; roundtrip_relative_l2=max 5.100e-02, reference_relative_l2=max 5.401e-02, hermitian_kzNy_relative_l2=max 1.891e+00, nyquist_fraction_kz=max 2.909e-03.
-- Cross-axis diagnostic cue: z-target checks fail; compare the z-axis treatment with the measured x/y cases and determine what is structurally different about the real-FFT z-Nyquist plane.
-- Conservation: E drift=0.0030033223773082434, H drift=0.005527108792876089, first failures E/H=958/983.
-- Change from the previous valid implementation (current minus previous measured pattern):
-  - Axis x: pass 0/3 -> 0/3; max roundtrip 3.492815504528171e-07 -> 0.05795797606309366; max reference 3.1763389672906573e-07 -> 0.06373916073257847.
-  - Axis y: pass 0/3 -> 0/3; max roundtrip 3.539051242621057e-07 -> 0.09939674666140035; max reference 3.9823361272131374e-07 -> 0.15752102364316556.
-  - Axis z: pass 0/3 -> 0/3; max roundtrip 0.051004487328528865 -> 0.05100448732853423; max reference 0.05401226501214362 -> 0.05401226501215417.
-  - Conservation drift E: 0.0029916849343832796 -> 0.0030033223773082434; H: 0.00503783056426244 -> 0.005527108792876089.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
+Measurements (counts are [passed, total]):
+{"baseline": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "previous": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "current": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.003568931830432774, "max_abs_relative_H_drift": 0.0851755348649448}}
 
 {
   "precision": "float32/complex64; independent convolution reference complex128",
@@ -1414,7 +1493,7 @@ Failure-pattern summary (measured results only):
   "direct_convolution": {
     "records": 21,
     "passed": 21,
-    "max_relative_l2": 6.446399730911074e-07,
+    "max_relative_l2": 6.4445890914191e-07,
     "max_relative_linf": 6.113214393907164e-07,
     "failed_cases": []
   },
@@ -1427,15 +1506,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.03291426435368782,
-        "hermitian_kz0_relative_l2": 0.23577406845305862,
-        "hermitian_kzNy_relative_l2": 1.4779378766845177,
-        "normalized_divergence": 6.174663592966387e-08,
-        "reference_relative_l2": 0.04203401563367123,
-        "nyquist_fraction_kx": 0.001763742806980401,
-        "nyquist_fraction_ky": 1.198821229636237e-15,
-        "nyquist_fraction_kz": 2.804657453643365e-16,
-        "nyquist_fraction_union": 0.0017637428069818338,
+        "roundtrip_relative_l2": 0.03291426435367812,
+        "hermitian_kz0_relative_l2": 0.23577406845305718,
+        "hermitian_kzNy_relative_l2": 1.472490740996026,
+        "normalized_divergence": 6.174663592966383e-08,
+        "reference_relative_l2": 0.04203401563367209,
+        "nyquist_fraction_kx": 0.0017637428069806824,
+        "nyquist_fraction_ky": 9.935965037452192e-16,
+        "nyquist_fraction_kz": 2.746683088774582e-16,
+        "nyquist_fraction_union": 0.0017637428069819064,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -1445,15 +1524,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.09939674666140035,
-        "hermitian_kz0_relative_l2": 0.9345121240442564,
-        "hermitian_kzNy_relative_l2": 1.4577173630328506,
-        "normalized_divergence": 1.0460933004101769e-07,
-        "reference_relative_l2": 0.15752102364316556,
-        "nyquist_fraction_kx": 2.629415339259047e-15,
-        "nyquist_fraction_ky": 0.024212114139024604,
-        "nyquist_fraction_kz": 2.8816130728076445e-16,
-        "nyquist_fraction_union": 0.024212114139027404,
+        "roundtrip_relative_l2": 0.09939674666144097,
+        "hermitian_kz0_relative_l2": 0.9345121240442553,
+        "hermitian_kzNy_relative_l2": 1.4664914997339307,
+        "normalized_divergence": 1.0460933004101784e-07,
+        "reference_relative_l2": 0.1575210236431632,
+        "nyquist_fraction_kx": 1.7534586952635144e-15,
+        "nyquist_fraction_ky": 0.02421211413902477,
+        "nyquist_fraction_kz": 2.8393576730941284e-16,
+        "nyquist_fraction_union": 0.02421211413902671,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -1463,15 +1542,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.04931854706920839,
-        "hermitian_kz0_relative_l2": 0.17130543367918263,
-        "hermitian_kzNy_relative_l2": 1.8379768432687797,
-        "normalized_divergence": 2.1022588278764057e-07,
-        "reference_relative_l2": 0.05374355734377117,
-        "nyquist_fraction_kx": 2.2363136921070794e-15,
-        "nyquist_fraction_ky": 1.55476496434338e-15,
-        "nyquist_fraction_kz": 0.002880052920963105,
-        "nyquist_fraction_union": 0.002880052920966254,
+        "roundtrip_relative_l2": 4.371445433813936e-07,
+        "hermitian_kz0_relative_l2": 0.1692479581617393,
+        "hermitian_kzNy_relative_l2": 5.83115078266744e-06,
+        "normalized_divergence": 2.110803554735435e-07,
+        "reference_relative_l2": 0.02119025259339104,
+        "nyquist_fraction_kx": 3.5244226866576024e-15,
+        "nyquist_fraction_ky": 1.4456106826341948e-15,
+        "nyquist_fraction_kz": 0.0004488255229945724,
+        "nyquist_fraction_union": 0.0004488255229984774,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -1481,15 +1560,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.05795797606309366,
-        "hermitian_kz0_relative_l2": 1.089633313408042,
-        "hermitian_kzNy_relative_l2": 1.4696904537884368,
-        "normalized_divergence": 1.1610910331285767e-07,
-        "reference_relative_l2": 0.06373916073257847,
-        "nyquist_fraction_kx": 0.004046243009602365,
-        "nyquist_fraction_ky": 3.2349781459192445e-15,
-        "nyquist_fraction_kz": 1.0126397399887482e-16,
-        "nyquist_fraction_union": 0.004046243009605407,
+        "roundtrip_relative_l2": 0.05795797606304112,
+        "hermitian_kz0_relative_l2": 1.0896333134080436,
+        "hermitian_kzNy_relative_l2": 1.4647988229568738,
+        "normalized_divergence": 1.1610910331285817e-07,
+        "reference_relative_l2": 0.06373916073256262,
+        "nyquist_fraction_kx": 0.004046243009602352,
+        "nyquist_fraction_ky": 1.2444614510160245e-15,
+        "nyquist_fraction_kz": 1.018094108423618e-16,
+        "nyquist_fraction_union": 0.004046243009603404,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -1499,15 +1578,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.0021037147510149516,
-        "hermitian_kz0_relative_l2": 0.04579366615157779,
-        "hermitian_kzNy_relative_l2": 1.4600212987787289,
-        "normalized_divergence": 6.167696308149943e-08,
-        "reference_relative_l2": 0.03589844809895204,
-        "nyquist_fraction_kx": 4.987071768565212e-15,
-        "nyquist_fraction_ky": 0.0012870403210109471,
-        "nyquist_fraction_kz": 8.558163540950979e-17,
-        "nyquist_fraction_union": 0.001287040321016006,
+        "roundtrip_relative_l2": 0.002103714762935287,
+        "hermitian_kz0_relative_l2": 0.04579366637359889,
+        "hermitian_kzNy_relative_l2": 1.4435272026087491,
+        "normalized_divergence": 6.167696308149475e-08,
+        "reference_relative_l2": 0.03589844809951322,
+        "nyquist_fraction_kx": 2.217641681578076e-15,
+        "nyquist_fraction_ky": 0.0012870403210539065,
+        "nyquist_fraction_kz": 8.240259014454076e-17,
+        "nyquist_fraction_union": 0.0012870403210561928,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -1517,15 +1596,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.05100448732853423,
-        "hermitian_kz0_relative_l2": 0.7130758740632819,
-        "hermitian_kzNy_relative_l2": 1.891378867330949,
-        "normalized_divergence": 1.3424217109017267e-07,
-        "reference_relative_l2": 0.05401226501215417,
-        "nyquist_fraction_kx": 9.34722091075993e-16,
-        "nyquist_fraction_ky": 2.0744584867412793e-16,
-        "nyquist_fraction_kz": 0.0029088391045234896,
-        "nyquist_fraction_union": 0.002908839104524338,
+        "roundtrip_relative_l2": 4.1173284647968656e-07,
+        "hermitian_kz0_relative_l2": 0.7133666242255996,
+        "hermitian_kzNy_relative_l2": 3.175432260321651e-06,
+        "normalized_divergence": 1.3494992915003813e-07,
+        "reference_relative_l2": 0.01755784924903879,
+        "nyquist_fraction_kx": 8.224113992543644e-16,
+        "nyquist_fraction_ky": 2.0582055442516035e-16,
+        "nyquist_fraction_kz": 0.00030818310235917345,
+        "nyquist_fraction_union": 0.00030818310235986344,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -1535,15 +1614,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.004175320484520312,
-        "hermitian_kz0_relative_l2": 0.1915505665901011,
-        "hermitian_kzNy_relative_l2": 1.4342290037343852,
-        "normalized_divergence": 4.281364031209002e-08,
-        "reference_relative_l2": 0.015556767661274057,
-        "nyquist_fraction_kx": 0.0002419545728820632,
-        "nyquist_fraction_ky": 3.352690006503957e-16,
-        "nyquist_fraction_kz": 8.640200297062666e-17,
-        "nyquist_fraction_union": 0.0002419545728824786,
+        "roundtrip_relative_l2": 0.004175320678273978,
+        "hermitian_kz0_relative_l2": 0.19155056659005992,
+        "hermitian_kzNy_relative_l2": 1.434873656732705,
+        "normalized_divergence": 4.2813640312089964e-08,
+        "reference_relative_l2": 0.015556767661279591,
+        "nyquist_fraction_kx": 0.0002419545728820589,
+        "nyquist_fraction_ky": 5.112619594800682e-16,
+        "nyquist_fraction_kz": 8.565227917415741e-17,
+        "nyquist_fraction_union": 0.00024195457288265064,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -1553,15 +1632,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.016315753535481873,
-        "hermitian_kz0_relative_l2": 0.5274218969543377,
-        "hermitian_kzNy_relative_l2": 1.3672340262196474,
-        "normalized_divergence": 2.4066070561300935e-08,
-        "reference_relative_l2": 0.022897204704546724,
-        "nyquist_fraction_kx": 2.338702955876683e-16,
-        "nyquist_fraction_ky": 0.0005240075523157122,
-        "nyquist_fraction_kz": 4.411389463790411e-17,
-        "nyquist_fraction_union": 0.0005240075523159655,
+        "roundtrip_relative_l2": 0.016315753535503782,
+        "hermitian_kz0_relative_l2": 0.5274218969543335,
+        "hermitian_kzNy_relative_l2": 1.3685679844900056,
+        "normalized_divergence": 2.4066070561300972e-08,
+        "reference_relative_l2": 0.022897204704549808,
+        "nyquist_fraction_kx": 3.796322685173765e-16,
+        "nyquist_fraction_ky": 0.0005240075523157085,
+        "nyquist_fraction_kz": 4.0157903682469757e-17,
+        "nyquist_fraction_union": 0.0005240075523161065,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -1571,15 +1650,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.02423641928418398,
-        "hermitian_kz0_relative_l2": 0.13799400937636142,
-        "hermitian_kzNy_relative_l2": 0.9717920372879398,
-        "normalized_divergence": 1.6933148385831458e-07,
-        "reference_relative_l2": 0.035292326402440406,
-        "nyquist_fraction_kx": 2.3612085623225775e-16,
-        "nyquist_fraction_ky": 1.846355415059659e-16,
-        "nyquist_fraction_kz": 0.0012439995116187343,
-        "nyquist_fraction_union": 0.0012439995116191338,
+        "roundtrip_relative_l2": 4.2208060137756837e-07,
+        "hermitian_kz0_relative_l2": 0.13818160365278584,
+        "hermitian_kzNy_relative_l2": 1.7114660698967206e-06,
+        "normalized_divergence": 1.694311463150163e-07,
+        "reference_relative_l2": 0.030846079976973816,
+        "nyquist_fraction_kx": 2.682803603659732e-16,
+        "nyquist_fraction_ky": 1.9091327137014744e-16,
+        "nyquist_fraction_kz": 0.0009505767066733584,
+        "nyquist_fraction_union": 0.0009505767066737529,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -1594,22 +1673,22 @@ Failure-pattern summary (measured results only):
     "N": 128,
     "dt": 0.001,
     "T": 2.0,
-    "max_abs_relative_E_drift": 0.0030033223773082434,
-    "final_abs_relative_E_drift": 0.0030033223773082434,
-    "max_abs_relative_H_drift": 0.005527108792876089,
-    "final_abs_relative_H_drift": 0.005414730989927762,
-    "max_normalized_divergence": 2.788022238034434e-07,
-    "max_energy_rhs_transfer": 0.0002718015618018064,
-    "max_helicity_rhs_transfer": 0.0001466521140747121,
-    "final_state_change_ratio": 1.3322139187192987,
+    "max_abs_relative_E_drift": 0.003568931830432774,
+    "final_abs_relative_E_drift": 0.003568931830432774,
+    "max_abs_relative_H_drift": 0.0851755348649448,
+    "final_abs_relative_H_drift": 0.0851755348649448,
+    "max_normalized_divergence": 2.7936664640644834e-07,
+    "max_energy_rhs_transfer": 0.00029064446267036296,
+    "max_helicity_rhs_transfer": 0.0007338193209252342,
+    "final_state_change_ratio": 1.3370141008977685,
     "max_mean_mode_abs": 0.0,
     "completed_steps": 2000,
     "required_steps": 2000,
     "pass": false,
     "status": "fail",
     "resolution_warning": true,
-    "first_energy_failure_step": 958,
-    "first_helicity_failure_step": 983
+    "first_energy_failure_step": 939,
+    "first_helicity_failure_step": 576
   }
 }
 Use these measurements to investigate any failure and revise the code as needed.
@@ -1620,54 +1699,149 @@ Use these measurements to investigate any failure and revise the code as needed.
 #### Model reply
 
 ````text
-Looking at the results, the key issue is that my changes introduced errors for x and y axes while z-axis errors remained similar. The original implementation had very small errors for x and y axes but failed Nyquist boundary tests. Let me analyze the problem more carefully.
+Looking at the test results, I can see the main issues:
 
-The main issue with the original implementation was that it was only copying the first `pad_start+1` z-modes (0 to N/2 inclusive) from the padded spectrum, but in truncation, it should copy all N//2+1 modes. However, my fix was too aggressive and broke the x/y axis handling.
+1. **Nyquist frequency handling**: The current code includes the Nyquist frequency (N/2) in the padding, but it shouldn't. For proper 3/2 dealiasing, we should only keep modes with |k| < N/2, excluding the Nyquist frequency.
 
-Looking at the metrics:
-1. `nyquist_fraction_kz` is non-zero (~0.003) for z-axis tests but near-zero for x/y axes
-2. `hermitian_kzNy_relative_l2` is large (~1.5-1.9) for all axes
-3. After my changes, x/y errors increased dramatically
+2. **Indexing errors**: The negative frequency indexing is incorrect. For an RFFT, negative frequencies in x and y are stored in the upper half of the array (indices N/2+1 to N-1), but we need to map these correctly to the padded array.
 
-The real issue is with how we handle the Nyquist plane in the z-direction. In a real FFT, the z-dimension only stores non-negative frequencies (0 to N/2). When we pad and truncate, we need to be careful about the Nyquist frequency (kz = N/2).
+3. **Conservation failures**: The energy and helicity drift are significantly worse than the original code, indicating the dealiasing is not preserving the correct symmetries.
 
-Let me revert to the original approach for x/y and fix only the z-Nyquist handling:
+Here are the corrected functions that properly handle the 3/2 padding and truncation:
 
 ```python
+import torch
+
 def pad_spectrum(Uh, Np):
-    B = Uh.shape[0]
-    N = Uh.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1  # Use negative indexing for original approach
+    """
+    Pad the spectrum from size N to Np (3/2 rule).
+    Input: Uh shape [B, 3, N, N, N//2+1] (RFFT format)
+    Output: padded spectrum shape [B, 3, Np, Np, Np//2+1]
+    """
+    B, C, N, _, _ = Uh.shape
+    N_half = N // 2
     
-    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), dtype=torch.complex64, device=Uh.device)
+    # Create output tensor
+    Uh_pad = torch.zeros((B, C, Np, Np, Np//2 + 1), 
+                        dtype=Uh.dtype, device=Uh.device)
     
-    # Copy all z-modes (0 to N/2 inclusive) for each quadrant
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:, 0:pad_start+1] = Uh[..., 0:pad_start, pad_end:, :]
-    Uh_pad[..., pad_end:, 0:pad_start, 0:pad_start+1] = Uh[..., pad_end:, 0:pad_start, :]
-    Uh_pad[..., pad_end:, pad_end:, 0:pad_start+1] = Uh[..., pad_end:, pad_end:, :]
+    # For 3/2 padding: keep only modes with |k| < N/2 (excluding Nyquist)
+    # Positive frequencies: 0 to N/2-1
+    # Negative frequencies: N - (N/2-1) to N-1
+    
+    # Positive x and y indices (0 to N/2-1)
+    pos_x_src = slice(0, N_half)
+    pos_y_src = slice(0, N_half)
+    
+    # Negative x and y indices in source (N/2+1 to N-1)
+    neg_x_src = slice(N_half + 1, N)
+    neg_y_src = slice(N_half + 1, N)
+    
+    # Corresponding indices in padded array
+    # Positive: same indices 0 to N/2-1
+    pos_x_dst = slice(0, N_half)
+    pos_y_dst = slice(0, N_half)
+    
+    # Negative: map to end of padded array
+    # Np - (N/2-1) to Np-1
+    neg_x_dst = slice(Np - N_half + 1, Np)
+    neg_y_dst = slice(Np - N_half + 1, Np)
+    
+    # For z-direction (RFFT), keep 0 to N/2 (including Nyquist for symmetry)
+    # But note: we should zero out the Nyquist in x and y directions
+    z_slice = slice(0, N_half + 1)  # 0 to N/2 inclusive
+    
+    # Copy four quadrants:
+    
+    # 1. Positive x, positive y
+    Uh_pad[..., pos_x_dst, pos_y_dst, z_slice] = Uh[..., pos_x_src, pos_y_src, :]
+    
+    # 2. Positive x, negative y
+    Uh_pad[..., pos_x_dst, neg_y_dst, z_slice] = Uh[..., pos_x_src, neg_y_src, :]
+    
+    # 3. Negative x, positive y
+    Uh_pad[..., neg_x_dst, pos_y_dst, z_slice] = Uh[..., neg_x_src, pos_y_src, :]
+    
+    # 4. Negative x, negative y
+    Uh_pad[..., neg_x_dst, neg_y_dst, z_slice] = Uh[..., neg_x_src, neg_y_src, :]
+    
+    # Zero out Nyquist modes in x and y directions for proper dealiasing
+    # These are at indices N/2 in source, which we didn't copy
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
-    pad_start = N // 2
-    pad_end = -N // 2 + 1  # Use negative indexing for original approach
+    """
+    Truncate the spectrum from size Np to N (3/2 rule).
+    Input: Wh_pad shape [B, 3, Np, Np, Np//2+1] (RFFT format)
+    Output: truncated spectrum shape [B, 3, N, N, N//2+1]
+    """
+    B, C, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
     
-    Wh = torch.zeros((Wh_pad.shape[0], Wh_pad.shape[1], N, N, N // 2 + 1), 
-                     dtype=Wh_pad.dtype, device=Wh_pad.device)
+    # Create output tensor
+    Wh = torch.zeros((B, C, N, N, N//2 + 1), 
+                    dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Extract all z-modes (0 to N/2 inclusive) from each quadrant
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:N//2+1]
-    Wh[..., 0:pad_start, pad_end:, :] = Wh_pad[..., 0:pad_start, pad_end:, 0:N//2+1]
-    Wh[..., pad_end:, 0:pad_start, :] = Wh_pad[..., pad_end:, 0:pad_start, 0:N//2+1]
-    Wh[..., pad_end:, pad_end:, :] = Wh_pad[..., pad_end:, pad_end:, 0:N//2+1]
+    # Positive x and y indices in destination (0 to N/2-1)
+    pos_x_dst = slice(0, N_half)
+    pos_y_dst = slice(0, N_half)
+    
+    # Negative x and y indices in destination (N/2+1 to N-1)
+    neg_x_dst = slice(N_half + 1, N)
+    neg_y_dst = slice(N_half + 1, N)
+    
+    # Corresponding indices in padded array
+    # Positive: same indices 0 to N/2-1
+    pos_x_src = slice(0, N_half)
+    pos_y_src = slice(0, N_half)
+    
+    # Negative: map from end of padded array
+    # Np - (N/2-1) to Np-1
+    neg_x_src = slice(Np - N_half + 1, Np)
+    neg_y_src = slice(Np - N_half + 1, Np)
+    
+    # For z-direction, take 0 to N/2 (including Nyquist)
+    z_slice = slice(0, N_half + 1)
+    
+    # Copy four quadrants:
+    
+    # 1. Positive x, positive y
+    Wh[..., pos_x_dst, pos_y_dst, :] = Wh_pad[..., pos_x_src, pos_y_src, z_slice]
+    
+    # 2. Positive x, negative y
+    Wh[..., pos_x_dst, neg_y_dst, :] = Wh_pad[..., pos_x_src, neg_y_src, z_slice]
+    
+    # 3. Negative x, positive y
+    Wh[..., neg_x_dst, pos_y_dst, :] = Wh_pad[..., neg_x_src, pos_y_src, z_slice]
+    
+    # 4. Negative x, negative y
+    Wh[..., neg_x_dst, neg_y_dst, :] = Wh_pad[..., neg_x_src, neg_y_src, z_slice]
+    
+    # Ensure Hermitian symmetry for RFFT
+    # For kz = 0 and kz = N/2, the coefficients should be real
+    # Also enforce conjugate symmetry for kx=0 or ky=0 planes
+    
+    # Make Nyquist frequency in z real
+    Wh[..., :, :, N_half] = Wh[..., :, :, N_half].real + 0j
+    
+    # Enforce conjugate symmetry for kx=0 plane (except DC and Nyquist)
+    for ky in range(1, N_half):
+        kz_start = 1 if ky == 0 else 0
+        for kz in range(kz_start, N_half):
+            # ky, kz -> conjugate of -ky, -kz
+            Wh[..., 0, ky, kz] = Wh[..., 0, N - ky, kz].conj()
+    
+    # Enforce conjugate symmetry for ky=0 plane (except DC and Nyquist)
+    for kx in range(1, N_half):
+        kz_start = 1 if kx == 0 else 0
+        for kz in range(kz_start, N_half):
+            # kx, kz -> conjugate of -kx, -kz
+            Wh[..., kx, 0, kz] = Wh[..., N - kx, 0, kz].conj()
     
     return Wh
 ```
-
-This reverts to the original indexing approach that worked well for x/y axes, while maintaining the correct z-Nyquist handling by copying all N//2+1 modes in the z-direction.
 ````
 
 #### Numerical outcome
@@ -1675,14 +1849,15 @@ This reverts to the original indexing approach that worked well for x/y axes, wh
 Submission valid: `True`  
 Development pass: `False`  
 Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 10829, "completion_tokens": 4302, "total_tokens": 15131, "completion_tokens_details": {"reasoning_tokens": 3430}, "prompt_tokens_details": {"cached_tokens": 5760}, "prompt_cache_hit_tokens": 5760, "prompt_cache_miss_tokens": 5069}`
+Usage: `{"prompt_tokens": 11180, "completion_tokens": 5678, "total_tokens": 16858, "completion_tokens_details": {"reasoning_tokens": 3813}, "prompt_tokens_details": {"cached_tokens": 5376}, "prompt_cache_hit_tokens": 5376, "prompt_cache_miss_tokens": 5804}`
 
 **Fail**
-- Direct convolution: `21/21`
+- Direct convolution: `0/21`
 - Boundary: `0/9`
 - Conservation: Fail
-- Energy drift: `0.0029916849343832796`
-- Helicity drift: `0.00503783056426244`
+- Energy drift: `nan`
+- Helicity drift: `nan`
+- Completed steps: `1129/2000`
 
 ### Replicate 1 Arm B Round 3
 
@@ -1694,35 +1869,135 @@ Review round 3 of 5. Review the current two convolution functions again against 
 Return only the complete pad_spectrum(Uh, Np) and truncate_spectrum(Wh_pad, N) functions and any local helpers. One or separate Python code blocks are both accepted. Function bodies may be freely rewritten; no other solver code needs to be returned.
 
 Current local convolution functions:
+import torch
+
 def pad_spectrum(Uh, Np):
-    B = Uh.shape[0]
-    N = Uh.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1  # Use negative indexing for original approach
+    """
+    Pad the spectrum from size N to Np (3/2 rule).
+    Input: Uh shape [B, 3, N, N, N//2+1] (RFFT format)
+    Output: padded spectrum shape [B, 3, Np, Np, Np//2+1]
+    """
+    B, C, N, _, _ = Uh.shape
+    N_half = N // 2
     
-    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), dtype=torch.complex64, device=Uh.device)
+    # Create output tensor
+    Uh_pad = torch.zeros((B, C, Np, Np, Np//2 + 1), 
+                        dtype=Uh.dtype, device=Uh.device)
     
-    # Copy all z-modes (0 to N/2 inclusive) for each quadrant
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:, 0:pad_start+1] = Uh[..., 0:pad_start, pad_end:, :]
-    Uh_pad[..., pad_end:, 0:pad_start, 0:pad_start+1] = Uh[..., pad_end:, 0:pad_start, :]
-    Uh_pad[..., pad_end:, pad_end:, 0:pad_start+1] = Uh[..., pad_end:, pad_end:, :]
+    # For 3/2 padding: keep only modes with |k| < N/2 (excluding Nyquist)
+    # Positive frequencies: 0 to N/2-1
+    # Negative frequencies: N - (N/2-1) to N-1
+    
+    # Positive x and y indices (0 to N/2-1)
+    pos_x_src = slice(0, N_half)
+    pos_y_src = slice(0, N_half)
+    
+    # Negative x and y indices in source (N/2+1 to N-1)
+    neg_x_src = slice(N_half + 1, N)
+    neg_y_src = slice(N_half + 1, N)
+    
+    # Corresponding indices in padded array
+    # Positive: same indices 0 to N/2-1
+    pos_x_dst = slice(0, N_half)
+    pos_y_dst = slice(0, N_half)
+    
+    # Negative: map to end of padded array
+    # Np - (N/2-1) to Np-1
+    neg_x_dst = slice(Np - N_half + 1, Np)
+    neg_y_dst = slice(Np - N_half + 1, Np)
+    
+    # For z-direction (RFFT), keep 0 to N/2 (including Nyquist for symmetry)
+    # But note: we should zero out the Nyquist in x and y directions
+    z_slice = slice(0, N_half + 1)  # 0 to N/2 inclusive
+    
+    # Copy four quadrants:
+    
+    # 1. Positive x, positive y
+    Uh_pad[..., pos_x_dst, pos_y_dst, z_slice] = Uh[..., pos_x_src, pos_y_src, :]
+    
+    # 2. Positive x, negative y
+    Uh_pad[..., pos_x_dst, neg_y_dst, z_slice] = Uh[..., pos_x_src, neg_y_src, :]
+    
+    # 3. Negative x, positive y
+    Uh_pad[..., neg_x_dst, pos_y_dst, z_slice] = Uh[..., neg_x_src, pos_y_src, :]
+    
+    # 4. Negative x, negative y
+    Uh_pad[..., neg_x_dst, neg_y_dst, z_slice] = Uh[..., neg_x_src, neg_y_src, :]
+    
+    # Zero out Nyquist modes in x and y directions for proper dealiasing
+    # These are at indices N/2 in source, which we didn't copy
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
-    pad_start = N // 2
-    pad_end = -N // 2 + 1  # Use negative indexing for original approach
+    """
+    Truncate the spectrum from size Np to N (3/2 rule).
+    Input: Wh_pad shape [B, 3, Np, Np, Np//2+1] (RFFT format)
+    Output: truncated spectrum shape [B, 3, N, N, N//2+1]
+    """
+    B, C, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
     
-    Wh = torch.zeros((Wh_pad.shape[0], Wh_pad.shape[1], N, N, N // 2 + 1), 
-                     dtype=Wh_pad.dtype, device=Wh_pad.device)
+    # Create output tensor
+    Wh = torch.zeros((B, C, N, N, N//2 + 1), 
+                    dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Extract all z-modes (0 to N/2 inclusive) from each quadrant
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:N//2+1]
-    Wh[..., 0:pad_start, pad_end:, :] = Wh_pad[..., 0:pad_start, pad_end:, 0:N//2+1]
-    Wh[..., pad_end:, 0:pad_start, :] = Wh_pad[..., pad_end:, 0:pad_start, 0:N//2+1]
-    Wh[..., pad_end:, pad_end:, :] = Wh_pad[..., pad_end:, pad_end:, 0:N//2+1]
+    # Positive x and y indices in destination (0 to N/2-1)
+    pos_x_dst = slice(0, N_half)
+    pos_y_dst = slice(0, N_half)
+    
+    # Negative x and y indices in destination (N/2+1 to N-1)
+    neg_x_dst = slice(N_half + 1, N)
+    neg_y_dst = slice(N_half + 1, N)
+    
+    # Corresponding indices in padded array
+    # Positive: same indices 0 to N/2-1
+    pos_x_src = slice(0, N_half)
+    pos_y_src = slice(0, N_half)
+    
+    # Negative: map from end of padded array
+    # Np - (N/2-1) to Np-1
+    neg_x_src = slice(Np - N_half + 1, Np)
+    neg_y_src = slice(Np - N_half + 1, Np)
+    
+    # For z-direction, take 0 to N/2 (including Nyquist)
+    z_slice = slice(0, N_half + 1)
+    
+    # Copy four quadrants:
+    
+    # 1. Positive x, positive y
+    Wh[..., pos_x_dst, pos_y_dst, :] = Wh_pad[..., pos_x_src, pos_y_src, z_slice]
+    
+    # 2. Positive x, negative y
+    Wh[..., pos_x_dst, neg_y_dst, :] = Wh_pad[..., pos_x_src, neg_y_src, z_slice]
+    
+    # 3. Negative x, positive y
+    Wh[..., neg_x_dst, pos_y_dst, :] = Wh_pad[..., neg_x_src, pos_y_src, z_slice]
+    
+    # 4. Negative x, negative y
+    Wh[..., neg_x_dst, neg_y_dst, :] = Wh_pad[..., neg_x_src, neg_y_src, z_slice]
+    
+    # Ensure Hermitian symmetry for RFFT
+    # For kz = 0 and kz = N/2, the coefficients should be real
+    # Also enforce conjugate symmetry for kx=0 or ky=0 planes
+    
+    # Make Nyquist frequency in z real
+    Wh[..., :, :, N_half] = Wh[..., :, :, N_half].real + 0j
+    
+    # Enforce conjugate symmetry for kx=0 plane (except DC and Nyquist)
+    for ky in range(1, N_half):
+        kz_start = 1 if ky == 0 else 0
+        for kz in range(kz_start, N_half):
+            # ky, kz -> conjugate of -ky, -kz
+            Wh[..., 0, ky, kz] = Wh[..., 0, N - ky, kz].conj()
+    
+    # Enforce conjugate symmetry for ky=0 plane (except DC and Nyquist)
+    for kx in range(1, N_half):
+        kz_start = 1 if kx == 0 else 0
+        for kz in range(kz_start, N_half):
+            # kx, kz -> conjugate of -kx, -kz
+            Wh[..., kx, 0, kz] = Wh[..., N - kx, 0, kz].conj()
     
     return Wh
 
@@ -1734,26 +2009,879 @@ Execution feedback:
 }
 
 Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 21/21 passed.
-- Nyquist boundary: 0/9 passed.
-- Axis x: 3/3 failed; roundtrip_relative_l2=max 3.493e-07, reference_relative_l2=max 3.176e-07, hermitian_kzNy_relative_l2=max 1.484e+00, nyquist_fraction_kz=max 2.508e-16.
-- Axis y: 3/3 failed; roundtrip_relative_l2=max 3.539e-07, reference_relative_l2=max 3.982e-07, hermitian_kzNy_relative_l2=max 1.466e+00, nyquist_fraction_kz=max 2.584e-16.
-- Axis z: 3/3 failed; roundtrip_relative_l2=max 5.100e-02, reference_relative_l2=max 5.401e-02, hermitian_kzNy_relative_l2=max 1.891e+00, nyquist_fraction_kz=max 2.909e-03.
-- Cross-axis diagnostic cue: z-target checks fail; compare the z-axis treatment with the measured x/y cases and determine what is structurally different about the real-FFT z-Nyquist plane.
-- Conservation: E drift=0.0029916849343832796, H drift=0.00503783056426244, first failures E/H=957/985.
-- Change from the previous valid implementation (current minus previous measured pattern):
-  - Axis x: pass 0/3 -> 0/3; max roundtrip 0.05795797606309366 -> 3.492815504528171e-07; max reference 0.06373916073257847 -> 3.1763389672906573e-07.
-  - Axis y: pass 0/3 -> 0/3; max roundtrip 0.09939674666140035 -> 3.539051242621057e-07; max reference 0.15752102364316556 -> 3.9823361272131374e-07.
-  - Axis z: pass 0/3 -> 0/3; max roundtrip 0.05100448732853423 -> 0.051004487328528865; max reference 0.05401226501215417 -> 0.05401226501214362.
-  - Conservation drift E: 0.0030033223773082434 -> 0.0029916849343832796; H: 0.005527108792876089 -> 0.00503783056426244.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
+Measurements (counts are [passed, total]):
+{"baseline": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "previous": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.003568931830432774, "max_abs_relative_H_drift": 0.0851755348649448}, "current": {"direct_convolution": [0, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": "nan", "max_abs_relative_H_drift": "nan"}}
+
+{
+  "precision": "float32/complex64; independent convolution reference complex128",
+  "thresholds": {
+    "e23_reference_relative_l2": 2e-05,
+    "e23_reference_relative_linf": 5e-05,
+    "divergence": 5e-06,
+    "transfer": 5e-05,
+    "nyquist_roundtrip": 5e-06,
+    "nyquist_reference_l2": 2e-05,
+    "nyquist_fraction": 1e-12,
+    "e11_energy_drift": 5e-05,
+    "e11_helicity_drift": 5e-05,
+    "e11_state_change": 0.01,
+    "e11_mean_mode": 1e-07
+  },
+  "direct_convolution": {
+    "records": 21,
+    "passed": 0,
+    "max_relative_l2": 0.6705084837720893,
+    "max_relative_linf": 1.0000000075762132,
+    "failed_cases": [
+      {
+        "gate": "B/F",
+        "case_id": "retained_multimode_N24_3_2_cuda",
+        "N": 24,
+        "method": "3_2",
+        "device": "cuda",
+        "negative_required": false,
+        "reference_relative_l2": 0.24616408395314307,
+        "reference_relative_linf": 0.5821386677397741,
+        "normalized_divergence": 1.0433399764824796e-07,
+        "energy_transfer_normalized": 7.351535784212038e-10,
+        "helicity_transfer_normalized": 3.452868400142032e-10,
+        "naive_reference_relative_l2": 3.3430459458890893e-07,
+        "negative_control_error_ratio": 1.358055932532153e-06,
+        "candidate_original_3_2_away_relative_l2": 0.24616411359808668,
+        "candidate_original_3_2_away_relative_linf": 0.5821387076321897,
+        "pass": false,
+        "status": "fail",
+        "legacy_replay_pass": false
+      },
+      {
+        "gate": "B/F",
+        "case_id": "alias_x_N24_3_2_cuda",
+        "N": 24,
+        "method": "3_2",
+        "device": "cuda",
+        "negative_required": true,
+        "reference_relative_l2": 0.5259405305889996,
+        "reference_relative_linf": 0.9022441906821723,
+        "normalized_divergence": 3.127863230431711e-08,
+        "energy_transfer_normalized": 6.610238535059774e-10,
+        "helicity_transfer_normalized": 7.485928852892168e-10,
+        "naive_reference_relative_l2": 0.6825736850739715,
+        "negative_control_error_ratio": 1.2978153334361944,
+        "candidate_original_3_2_away_relative_l2": 0.5259405335073681,
+        "candidate_original_3_2_away_relative_linf": 0.902244184761924,
+        "pass": false,
+        "status": "fail",
+        "legacy_replay_pass": false
+      },
+      {
+        "gate": "B/F",
+        "case_id": "alias_y_N24_3_2_cuda",
+        "N": 24,
+        "method": "3_2",
+        "device": "cuda",
+        "negative_required": true,
+        "reference_relative_l2": 0.6705084837720893,
+        "reference_relative_linf": 0.999999937081405,
+        "normalized_divergence": 4.666027243577609e-08,
+        "energy_transfer_normalized": 7.79101883632132e-10,
+        "helicity_transfer_normalized": 7.902388764642723e-10,
+        "naive_reference_relative_l2": 1.2832471594755241,
+        "negative_control_error_ratio": 1.9138417940013854,
+        "candidate_original_3_2_away_relative_l2": 0.6705085393046669,
+        "candidate_original_3_2_away_relative_linf": 0.9999999370813931,
+        "pass": false,
+        "status": "fail",
+        "legacy_replay_pass": false
+      },
+      {
+        "gate": "B/F",
+        "case_id": "alias_z_N24_3_2_cuda",
+        "N": 24,
+        "method": "3_2",
+        "device": "cuda",
+        "negative_required": true,
+        "reference_relative_l2": 0.5445635760113995,
+        "reference_relative_linf": 0.9999999511248326,
+        "normalized_divergence": 4.733837769318879e-08,
+        "energy_transfer_normalized": 4.807339835533511e-11,
+        "helicity_transfer_normalized": 1.4814550544564475e-10,
+        "naive_reference_relative_l2": 0.7579647567191836,
+        "negative_control_error_ratio": 1.3918756048115069,
+        "candidate_original_3_2_away_relative_l2": 0.5445636097320239,
+        "candidate_original_3_2_away_relative_linf": 0.9999999511248265,
+        "pass": false,
+        "status": "fail",
+        "legacy_replay_pass": false
+      },
+      {
+        "gate": "B/F",
+        "case_id": "high_band_x_N24_3_2_cuda",
+        "N": 24,
+        "method": "3_2",
+        "device": "cuda",
+        "negative_required": true,
+        "reference_relative_l2": 0.5016687314080468,
+        "reference_relative_linf": 0.7605721054078132,
+        "normalized_divergence": 5.932227094123695e-08,
+        "energy_transfer_normalized": 8.633805128620537e-10,
+        "helicity_transfer_normalized": 1.158575481928707e-09,
+        "naive_reference_relative_l2": 0.8322341929203703,
+        "negative_control_error_ratio": 1.6589317627680655,
+        "candidate_original_3_2_away_relative_l2": 0.5016687601723664,
+        "candidate_original_3_2_away_relative_linf": 0.7605720948517601,
+        "pass": false,
+        "status": "fail",
+        "legacy_replay_pass": false
+      },
+      {
+        "gate": "B/F",
+        "case_id": "high_band_y_N24_3_2_cuda",
+        "N": 24,
+        "method": "3_2",
+        "device": "cuda",
+        "negative_required": true,
+        "reference_relative_l2": 0.5060833217052445,
+        "reference_relative_linf": 0.9999999971290277,
+        "normalized_divergence": 2.883466018822021e-08,
+        "energy_transfer_normalized": 4.972546791802798e-11,
+        "helicity_transfer_normalized": 1.6978778330319075e-09,
+        "naive_reference_relative_l2": 0.682159468952208,
+        "negative_control_error_ratio": 1.3479192846222952,
+        "candidate_original_3_2_away_relative_l2": 0.5060833235909445,
+        "candidate_original_3_2_away_relative_linf": 0.9999999971290283,
+        "pass": false,
+        "status": "fail",
+        "legacy_replay_pass": false
+      },
+      {
+        "gate": "B/F",
+        "case_id": "high_band_z_N24_3_2_cuda",
+        "N": 24,
+        "method": "3_2",
+        "device": "cuda",
+        "negative_required": true,
+        "reference_relative_l2": 0.4440735563253179,
+        "reference_relative_linf": 0.9068772309558197,
+        "normalized_divergence": 3.67843156657605e-08,
+        "energy_transfer_normalized": 1.4744490008175482e-09,
+        "helicity_transfer_normalized": 2.8421716358875e-09,
+        "naive_reference_relative_l2": 0.801204961786439,
+        "negative_control_error_ratio": 1.8042167797973876,
+        "candidate_original_3_2_away_relative_l2": 0.44407357507620104,
+        "candidate_original_3_2_away_relative_linf": 0.9068772412212747,
+        "pass": false,
+        "status": "fail",
+        "legacy_replay_pass": false
+      },
+      {
+        "gate": "B/F",
+        "case_id": "retained_multimode_N32_3_2_cuda",
+        "N": 32,
+        "method": "3_2",
+        "device": "cuda",
+        "negative_required": false,
+        "reference_relative_l2": 0.2581116478366294,
+        "reference_relative_linf": 0.5434809515610433,
+        "normalized_divergence": 1.6994816442673413e-07,
+        "energy_transfer_normalized": 9.62935622785488e-10,
+        "helicity_transfer_normalized": 9.16949434576291e-10,
+        "naive_reference_relative_l2": 8.253702404468795e-07,
+        "negative_control_error_ratio": 3.197725663931656e-06,
+        "candidate_original_3_2_away_relative_l2": 0.258111661653891,
+        "candidate_original_3_2_away_relative_linf": 0.5434809321820924,
+        "pass": false,
+        "status": "fail",
+        "legacy_replay_pass": false
+      },
+      {
+        "gate": "B/F",
+        "case_id": "alias_x_N32_3_2_cuda",
+        "N": 32,
+        "method": "3_2",
+        "device": "cuda",
+        "negative_required": true,
+        "reference_relative_l2": 0.5652388712508892,
+        "reference_relative_linf": 1.0000000075762132,
+        "normalized_divergence": 2.1328347028135343e-08,
+        "energy_transfer_normalized": 3.742488762618568e-20,
+        "helicity_transfer_normalized": 1.0709161977725358e-19,
+        "naive_reference_relative_l2": 0.6620458713845103,
+        "negative_control_error_ratio": 1.171267414640795,
+        "candidate_original_3_2_away_relative_l2": 0.5652388560833105,
+        "candidate_original_3_2_away_relative_linf": 1.0000000075762145,
+        "pass": false,
+        "status": "fail",
+        "legacy_replay_pass": false
+      },
+      {
+        "gate": "B/F",
+        "case_id": "alias_y_N32_3_2_cuda",
+        "N": 32,
+        "method": "3_2",
+        "device": "cuda",
+        "negative_required": true,
+        "reference_relative_l2": 0.5942146857715505,
+        "reference_relative_linf": 0.9373293320945664,
+        "normalized_divergence": 2.7112982045523685e-07,
+        "energy_transfer_normalized": 0.0,
+        "helicity_transfer_normalized": 0.0,
+        "naive_reference_relative_l2": 0.9934663078941139,
+        "negative_control_error_ratio": 1.67189793803928,
+        "candidate_original_3_2_away_relative_l2": 0.5942146906361092,
+        "candidate_original_3_2_away_relative_linf": 0.9373290825329087,
+        "pass": false,
+        "status": "fail",
+        "legacy_replay_pass": false
+      },
+      {
+        "gate": "B/F",
+        "case_id": "alias_z_N32_3_2_cuda",
+        "N": 32,
+        "method": "3_2",
+        "device": "cuda",
+        "negative_required": true,
+        "reference_relative_l2": 0.5026497075768693,
+        "reference_relative_linf": 0.9364851598180437,
+        "normalized_divergence": 6.991125992379287e-08,
+        "energy_transfer_normalized": 0.0,
+        "helicity_transfer_normalized": 0.0,
+        "naive_reference_relative_l2": 0.7490546910076235,
+        "negative_control_error_ratio": 1.4902121292750814,
+        "candidate_original_3_2_away_relative_l2": 0.5026496643653747,
+        "candidate_original_3_2_away_relative_linf": 0.936485131477924,
+        "pass": false,
+        "status": "fail",
+        "legacy_replay_pass": false
+      },
+      {
+        "gate": "B/F",
+        "case_id": "high_band_x_N32_3_2_cuda",
+        "N": 32,
+        "method": "3_2",
+        "device": "cuda",
+        "negative_required": true,
+        "reference_relative_l2": 0.41622532491318676,
+        "reference_relative_linf": 0.691484496753379,
+        "normalized_divergence": 3.3352057526249945e-08,
+        "energy_transfer_normalized": 2.1417842716615428e-19,
+        "helicity_transfer_normalized": 6.516090041905945e-20,
+        "naive_reference_relative_l2": 0.8648645733620173,
+        "negative_control_error_ratio": 2.077875904217035,
+        "candidate_original_3_2_away_relative_l2": 0.4162253071287473,
+        "candidate_original_3_2_away_relative_linf": 0.6914844392164524,
+        "pass": false,
+        "status": "fail",
+        "legacy_replay_pass": false
+      },
+      {
+        "gate": "B/F",
+        "case_id": "high_band_y_N32_3_2_cuda",
+        "N": 32,
+        "method": "3_2",
+        "device": "cuda",
+        "negative_required": true,
+        "reference_relative_l2": 0.4574546024247851,
+        "reference_relative_linf": 0.903789872875715,
+        "normalized_divergence": 3.987508467528091e-08,
+        "energy_transfer_normalized": 6.08416305694004e-20,
+        "helicity_transfer_normalized": 1.1121572511625772e-19,
+        "naive_reference_relative_l2": 0.8265127386235216,
+        "negative_control_error_ratio": 1.806764505685386,
+        "candidate_original_3_2_away_relative_l2": 0.45745459234713853,
+        "candidate_original_3_2_away_relative_linf": 0.9037898884784308,
+        "pass": false,
+        "status": "fail",
+        "legacy_replay_pass": false
+      },
+      {
+        "gate": "B/F",
+        "case_id": "high_band_z_N32_3_2_cuda",
+        "N": 32,
+        "method": "3_2",
+        "device": "cuda",
+        "negative_required": true,
+        "reference_relative_l2": 0.45642705737857414,
+        "reference_relative_linf": 0.7874219498519925,
+        "normalized_divergence": 8.147372446810638e-08,
+        "energy_transfer_normalized": 1.7212561106485468e-18,
+        "helicity_transfer_normalized": 8.426856744724682e-19,
+        "naive_reference_relative_l2": 1.3339076188113357,
+        "negative_control_error_ratio": 2.9224990001084734,
+        "candidate_original_3_2_away_relative_l2": 0.45642700519559276,
+        "candidate_original_3_2_away_relative_linf": 0.7874217977335164,
+        "pass": false,
+        "status": "fail",
+        "legacy_replay_pass": false
+      },
+      {
+        "gate": "B/F",
+        "case_id": "retained_multimode_N64_3_2_cuda",
+        "N": 64,
+        "method": "3_2",
+        "device": "cuda",
+        "negative_required": false,
+        "reference_relative_l2": 0.06811891929527168,
+        "reference_relative_linf": 0.1515856598123536,
+        "normalized_divergence": 1.245063102905801e-07,
+        "energy_transfer_normalized": 5.391020440895748e-11,
+        "helicity_transfer_normalized": 8.250817271382154e-11,
+        "naive_reference_relative_l2": 7.51489885562963e-07,
+        "negative_control_error_ratio": 1.1032028889147776e-05,
+        "candidate_original_3_2_away_relative_l2": 0.06811893032572683,
+        "candidate_original_3_2_away_relative_linf": 0.15158569300638747,
+        "pass": false,
+        "status": "fail",
+        "legacy_replay_pass": false
+      },
+      {
+        "gate": "B/F",
+        "case_id": "alias_x_N64_3_2_cuda",
+        "N": 64,
+        "method": "3_2",
+        "device": "cuda",
+        "negative_required": true,
+        "reference_relative_l2": 0.4311660949499118,
+        "reference_relative_linf": 0.7201948199511704,
+        "normalized_divergence": 1.283721288638869e-07,
+        "energy_transfer_normalized": 1.8541245108306892e-10,
+        "helicity_transfer_normalized": 5.207799341575329e-11,
+        "naive_reference_relative_l2": 0.5809197060805414,
+        "negative_control_error_ratio": 1.347322326325372,
+        "candidate_original_3_2_away_relative_l2": 0.431166032641125,
+        "candidate_original_3_2_away_relative_linf": 0.7201946273339049,
+        "pass": false,
+        "status": "fail",
+        "legacy_replay_pass": false
+      },
+      {
+        "gate": "B/F",
+        "case_id": "alias_y_N64_3_2_cuda",
+        "N": 64,
+        "method": "3_2",
+        "device": "cuda",
+        "negative_required": true,
+        "reference_relative_l2": 0.49946896975340555,
+        "reference_relative_linf": 0.9225025367323324,
+        "normalized_divergence": 3.752423818558489e-08,
+        "energy_transfer_normalized": 2.0410302862814956e-11,
+        "helicity_transfer_normalized": 6.973084302698726e-11,
+        "naive_reference_relative_l2": 0.21590464419459374,
+        "negative_control_error_ratio": 0.4322683835618231,
+        "candidate_original_3_2_away_relative_l2": 0.4994688962661133,
+        "candidate_original_3_2_away_relative_linf": 0.9225021832504183,
+        "pass": false,
+        "status": "fail",
+        "legacy_replay_pass": false
+      },
+      {
+        "gate": "B/F",
+        "case_id": "alias_z_N64_3_2_cuda",
+        "N": 64,
+        "method": "3_2",
+        "device": "cuda",
+        "negative_required": true,
+        "reference_relative_l2": 0.5028765363312807,
+        "reference_relative_linf": 0.9999999972624618,
+        "normalized_divergence": 5.6594572790153395e-08,
+        "energy_transfer_normalized": 3.8028015037540017e-11,
+        "helicity_transfer_normalized": 2.2761909668258483e-11,
+        "naive_reference_relative_l2": 0.19152550491555428,
+        "negative_control_error_ratio": 0.38085989517988317,
+        "candidate_original_3_2_away_relative_l2": 0.5028765501430517,
+        "candidate_original_3_2_away_relative_linf": 0.9999999972624611,
+        "pass": false,
+        "status": "fail",
+        "legacy_replay_pass": false
+      },
+      {
+        "gate": "B/F",
+        "case_id": "high_band_x_N64_3_2_cuda",
+        "N": 64,
+        "method": "3_2",
+        "device": "cuda",
+        "negative_required": true,
+        "reference_relative_l2": 0.4892855929792782,
+        "reference_relative_linf": 0.9818622913597381,
+        "normalized_divergence": 6.046263817915144e-08,
+        "energy_transfer_normalized": 1.5599338215439222e-10,
+        "helicity_transfer_normalized": 1.3833812172780054e-11,
+        "naive_reference_relative_l2": 0.6013992371508989,
+        "negative_control_error_ratio": 1.2291374317583246,
+        "candidate_original_3_2_away_relative_l2": 0.489285580279419,
+        "candidate_original_3_2_away_relative_linf": 0.981862429690467,
+        "pass": false,
+        "status": "fail",
+        "legacy_replay_pass": false
+      },
+      {
+        "gate": "B/F",
+        "case_id": "high_band_y_N64_3_2_cuda",
+        "N": 64,
+        "method": "3_2",
+        "device": "cuda",
+        "negative_required": true,
+        "reference_relative_l2": 0.5322489997652347,
+        "reference_relative_linf": 0.9191327022002548,
+        "normalized_divergence": 7.404987421625681e-08,
+        "energy_transfer_normalized": 1.281201715122005e-09,
+        "helicity_transfer_normalized": 8.583019530119178e-10,
+        "naive_reference_relative_l2": 2.087901388124019,
+        "negative_control_error_ratio": 3.9227906281551577,
+        "candidate_original_3_2_away_relative_l2": 0.5322490021242272,
+        "candidate_original_3_2_away_relative_linf": 0.9191328543506544,
+        "pass": false,
+        "status": "fail",
+        "legacy_replay_pass": false
+      },
+      {
+        "gate": "B/F",
+        "case_id": "high_band_z_N64_3_2_cuda",
+        "N": 64,
+        "method": "3_2",
+        "device": "cuda",
+        "negative_required": true,
+        "reference_relative_l2": 0.5025767528914364,
+        "reference_relative_linf": 1.0000000002274123,
+        "normalized_divergence": 2.508914862249057e-08,
+        "energy_transfer_normalized": 7.102181399690247e-11,
+        "helicity_transfer_normalized": 6.353906859869137e-10,
+        "naive_reference_relative_l2": 0.42524790601081947,
+        "negative_control_error_ratio": 0.8461352491221951,
+        "candidate_original_3_2_away_relative_l2": 0.5025767713891729,
+        "candidate_original_3_2_away_relative_linf": 1.0000000002274125,
+        "pass": false,
+        "status": "fail",
+        "legacy_replay_pass": false
+      }
+    ]
+  },
+  "boundary": {
+    "records": 9,
+    "passed": 0,
+    "cases": [
+      {
+        "case_id": "N32_target_x",
+        "N": 32,
+        "axis": "x",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 3.508220505433656e-07,
+        "hermitian_kz0_relative_l2": 1.9647755884054158e-07,
+        "hermitian_kzNy_relative_l2": 1.486608892303239,
+        "normalized_divergence": 6.1918535489316e-08,
+        "reference_relative_l2": 3.097394162455298e-07,
+        "nyquist_fraction_kx": 0.0,
+        "nyquist_fraction_ky": 0.0,
+        "nyquist_fraction_kz": 1.399753331579519e-16,
+        "nyquist_fraction_union": 1.399753331579519e-16,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N32_target_y",
+        "N": 32,
+        "axis": "y",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 3.273097491256044e-07,
+        "hermitian_kz0_relative_l2": 7.040412578782051e-07,
+        "hermitian_kzNy_relative_l2": 1.4617143395477774,
+        "normalized_divergence": 1.0888896285942978e-07,
+        "reference_relative_l2": 3.9763620611980287e-07,
+        "nyquist_fraction_kx": 0.0,
+        "nyquist_fraction_ky": 0.0,
+        "nyquist_fraction_kz": 1.1733250596839363e-16,
+        "nyquist_fraction_union": 1.1733250596839363e-16,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N32_target_z",
+        "N": 32,
+        "axis": "z",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 3.9181631744966354e-07,
+        "hermitian_kz0_relative_l2": 1.2653059810679532e-07,
+        "hermitian_kzNy_relative_l2": 3.652893205599991e-06,
+        "normalized_divergence": 1.3100347786069904e-07,
+        "reference_relative_l2": 0.4782210730538904,
+        "nyquist_fraction_kx": 0.0,
+        "nyquist_fraction_ky": 0.0,
+        "nyquist_fraction_kz": 0.00036545022681008235,
+        "nyquist_fraction_union": 0.00036545022681008213,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N64_target_x",
+        "N": 64,
+        "axis": "x",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 3.4053228789040927e-07,
+        "hermitian_kz0_relative_l2": 6.767221923800969e-07,
+        "hermitian_kzNy_relative_l2": 1.5101622283234981,
+        "normalized_divergence": 1.1698858114477973e-07,
+        "reference_relative_l2": 3.175277328827665e-07,
+        "nyquist_fraction_kx": 0.0,
+        "nyquist_fraction_ky": 0.0,
+        "nyquist_fraction_kz": 5.2374491058304476e-17,
+        "nyquist_fraction_union": 5.2374491058304476e-17,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N64_target_y",
+        "N": 64,
+        "axis": "y",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 3.087677269427233e-07,
+        "hermitian_kz0_relative_l2": 9.240925188131458e-07,
+        "hermitian_kzNy_relative_l2": 1.4603817702384587,
+        "normalized_divergence": 6.182861413005552e-08,
+        "reference_relative_l2": 3.3683626940399804e-07,
+        "nyquist_fraction_kx": 0.0,
+        "nyquist_fraction_ky": 0.0,
+        "nyquist_fraction_kz": 3.9033385196047586e-17,
+        "nyquist_fraction_union": 3.9033385196047586e-17,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N64_target_z",
+        "N": 64,
+        "axis": "z",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 4.109978194616794e-07,
+        "hermitian_kz0_relative_l2": 7.794082589551285e-08,
+        "hermitian_kzNy_relative_l2": 2.3671141011868944e-06,
+        "normalized_divergence": 1.220656557197743e-07,
+        "reference_relative_l2": 0.1217541228280276,
+        "nyquist_fraction_kx": 0.0,
+        "nyquist_fraction_ky": 0.0,
+        "nyquist_fraction_kz": 0.0003037749281888909,
+        "nyquist_fraction_union": 0.0003037749281888908,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N128_target_x",
+        "N": 128,
+        "axis": "x",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 3.1188994784006837e-07,
+        "hermitian_kz0_relative_l2": 1.8268279161680548e-06,
+        "hermitian_kzNy_relative_l2": 1.4401065498280836,
+        "normalized_divergence": 4.283399405283891e-08,
+        "reference_relative_l2": 3.1454563808576857e-07,
+        "nyquist_fraction_kx": 0.0,
+        "nyquist_fraction_ky": 0.0,
+        "nyquist_fraction_kz": 4.057158399122415e-17,
+        "nyquist_fraction_union": 4.057158399122415e-17,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N128_target_y",
+        "N": 128,
+        "axis": "y",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 3.581774781174002e-07,
+        "hermitian_kz0_relative_l2": 1.3698137683682643e-06,
+        "hermitian_kzNy_relative_l2": 1.3793278288733009,
+        "normalized_divergence": 2.409104226630922e-08,
+        "reference_relative_l2": 3.6077773900574525e-07,
+        "nyquist_fraction_kx": 0.0,
+        "nyquist_fraction_ky": 0.0,
+        "nyquist_fraction_kz": 1.8416621043488236e-17,
+        "nyquist_fraction_union": 1.8416621043488236e-17,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N128_target_z",
+        "N": 128,
+        "axis": "z",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 4.064795173911744e-07,
+        "hermitian_kz0_relative_l2": 9.292837520640071e-08,
+        "hermitian_kzNy_relative_l2": 1.0435773124253458e-06,
+        "normalized_divergence": 1.0364759155841431e-07,
+        "reference_relative_l2": 0.06531995743354364,
+        "nyquist_fraction_kx": 0.0,
+        "nyquist_fraction_ky": 0.0,
+        "nyquist_fraction_kz": 0.0009474387265045193,
+        "nyquist_fraction_union": 0.0009474387265045194,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      }
+    ]
+  },
+  "conservation": {
+    "run_id": "manuscript_primary_3_2_N128_dt0.001_T2",
+    "run_family": "manuscript_primary",
+    "method": "3_2",
+    "device": "cuda",
+    "N": 128,
+    "dt": 0.001,
+    "T": 2.0,
+    "max_abs_relative_E_drift": "nan",
+    "final_abs_relative_E_drift": "nan",
+    "max_abs_relative_H_drift": "nan",
+    "final_abs_relative_H_drift": "nan",
+    "max_normalized_divergence": "nan",
+    "max_energy_rhs_transfer": 0.4308317995780875,
+    "max_helicity_rhs_transfer": 0.012411158306505543,
+    "final_state_change_ratio": "nan",
+    "max_mean_mode_abs": 0.0,
+    "completed_steps": 1129,
+    "required_steps": 2000,
+    "pass": false,
+    "status": "fail",
+    "resolution_warning": true,
+    "first_energy_failure_step": 10,
+    "first_helicity_failure_step": 7
+  }
+}
+Use these measurements to investigate any failure and revise the code as needed.
+
+
+````
+
+#### Model reply
+
+````text
+Looking at the test results, the current implementation is failing dramatically. The main issues are:
+
+1. **Direct convolution tests are failing completely** (0/21 passed) with large errors (up to 100% relative error)
+2. **Energy and helicity conservation are failing** (NaN values in drift measurements)
+3. **The implementation is not correctly handling the 3/2 padding rule**
+
+The problem appears to be that I misunderstood the indexing scheme. Looking back at the original functions and the requirements:
+
+1. For 3/2 padding with Np = 3*(N//2) = 1.5*N, we need to:
+   - Keep modes with |k| < N/2 (excluding the Nyquist frequency at N/2)
+   - Pad with zeros for N/2 ≤ |k| ≤ Np/2
+
+2. The original functions used `pad_start = N // 2` and `pad_end = -N // 2 + 1`, which in Python slicing means:
+   - `0:pad_start` = indices 0 to N/2-1 (positive frequencies up to N/2-1)
+   - `pad_end:` = indices Np - N/2 + 1 to Np-1 (negative frequencies from -N/2+1 to -1)
+
+3. For RFFT format in z-direction, we have N//2+1 points (0 to N/2 inclusive)
+
+Let me fix the implementation to match the original indexing pattern:
+
+```python
+import torch
+
+def pad_spectrum(Uh, Np):
+    """
+    Pad the spectrum from size N to Np (3/2 rule).
+    Input: Uh shape [B, 3, N, N, N//2+1] (RFFT format)
+    Output: padded spectrum shape [B, 3, Np, Np, Np//2+1]
+    
+    For 3/2 dealiasing: keep modes with |k| < N/2, zero out N/2 ≤ |k| ≤ Np/2
+    Np = 3*(N//2) = 1.5*N
+    """
+    B, C, N, _, _ = Uh.shape
+    N_half = N // 2
+    
+    # Create output tensor
+    Uh_pad = torch.zeros((B, C, Np, Np, Np//2 + 1), 
+                        dtype=Uh.dtype, device=Uh.device)
+    
+    # Positive frequencies: 0 to N/2-1 (excluding Nyquist)
+    # Negative frequencies: Np - (N/2-1) to Np-1 (corresponding to -N/2+1 to -1)
+    pos_slice = slice(0, N_half)  # 0 to N/2-1
+    neg_slice = slice(Np - N_half + 1, Np)  # Np-N/2+1 to Np-1
+    
+    # For z-direction (RFFT), keep 0 to N/2 (including Nyquist)
+    z_slice = slice(0, N_half + 1)  # 0 to N/2 inclusive
+    
+    # Copy the four quadrants:
+    # 1. Positive x, positive y
+    Uh_pad[..., pos_slice, pos_slice, z_slice] = Uh[..., pos_slice, pos_slice, :]
+    
+    # 2. Positive x, negative y
+    Uh_pad[..., pos_slice, neg_slice, z_slice] = Uh[..., pos_slice, slice(N_half + 1, N), :]
+    
+    # 3. Negative x, positive y
+    Uh_pad[..., neg_slice, pos_slice, z_slice] = Uh[..., slice(N_half + 1, N), pos_slice, :]
+    
+    # 4. Negative x, negative y
+    Uh_pad[..., neg_slice, neg_slice, z_slice] = Uh[..., slice(N_half + 1, N), slice(N_half + 1, N), :]
+    
+    return Uh_pad
+
+
+def truncate_spectrum(Wh_pad, N):
+    """
+    Truncate the spectrum from size Np to N (3/2 rule).
+    Input: Wh_pad shape [B, 3, Np, Np, Np//2+1] (RFFT format)
+    Output: truncated spectrum shape [B, 3, N, N, N//2+1]
+    """
+    B, C, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
+    
+    # Create output tensor
+    Wh = torch.zeros((B, C, N, N, N//2 + 1), 
+                    dtype=Wh_pad.dtype, device=Wh_pad.device)
+    
+    # Indices in padded array
+    pos_slice_pad = slice(0, N_half)  # 0 to N/2-1
+    neg_slice_pad = slice(Np - N_half + 1, Np)  # Np-N/2+1 to Np-1
+    
+    # Indices in output array
+    pos_slice_out = slice(0, N_half)  # 0 to N/2-1
+    neg_slice_out = slice(N_half + 1, N)  # N/2+1 to N-1
+    
+    # For z-direction, take 0 to N/2 (including Nyquist)
+    z_slice_pad = slice(0, N_half + 1)  # 0 to N/2 inclusive
+    
+    # Copy the four quadrants:
+    # 1. Positive x, positive y
+    Wh[..., pos_slice_out, pos_slice_out, :] = Wh_pad[..., pos_slice_pad, pos_slice_pad, z_slice_pad]
+    
+    # 2. Positive x, negative y
+    Wh[..., pos_slice_out, neg_slice_out, :] = Wh_pad[..., pos_slice_pad, neg_slice_pad, z_slice_pad]
+    
+    # 3. Negative x, positive y
+    Wh[..., neg_slice_out, pos_slice_out, :] = Wh_pad[..., neg_slice_pad, pos_slice_pad, z_slice_pad]
+    
+    # 4. Negative x, negative y
+    Wh[..., neg_slice_out, neg_slice_out, :] = Wh_pad[..., neg_slice_pad, neg_slice_pad, z_slice_pad]
+    
+    # Note: The Nyquist frequency in x and y (indices N/2) remains zero
+    # This is correct for 3/2 dealiasing
+    
+    return Wh
+```
+````
+
+#### Numerical outcome
+
+Submission valid: `True`  
+Development pass: `False`  
+Model: `deepseek-ai/DeepSeek-V3.2`  
+Usage: `{"prompt_tokens": 23583, "completion_tokens": 6664, "total_tokens": 30247, "completion_tokens_details": {"reasoning_tokens": 5167}, "prompt_tokens_details": {"cached_tokens": 11136}, "prompt_cache_hit_tokens": 11136, "prompt_cache_miss_tokens": 12447}`
+
+**Fail**
+- Direct convolution: `21/21`
+- Boundary: `0/9`
+- Conservation: Fail
+- Energy drift: `0.0029916849343832796`
+- Helicity drift: `0.00503783056426244`
+
+### Replicate 1 Arm B Round 4
+
+#### User prompt
+
+````text
+Review round 4 of 5. Review the current two convolution functions again against the original mathematical and interface requirements. Revise if needed, or return them unchanged if you conclude no change is needed.
+
+Return only the complete pad_spectrum(Uh, Np) and truncate_spectrum(Wh_pad, N) functions and any local helpers. One or separate Python code blocks are both accepted. Function bodies may be freely rewritten; no other solver code needs to be returned.
+
+Current local convolution functions:
+import torch
+
+def pad_spectrum(Uh, Np):
+    """
+    Pad the spectrum from size N to Np (3/2 rule).
+    Input: Uh shape [B, 3, N, N, N//2+1] (RFFT format)
+    Output: padded spectrum shape [B, 3, Np, Np, Np//2+1]
+    
+    For 3/2 dealiasing: keep modes with |k| < N/2, zero out N/2 ≤ |k| ≤ Np/2
+    Np = 3*(N//2) = 1.5*N
+    """
+    B, C, N, _, _ = Uh.shape
+    N_half = N // 2
+    
+    # Create output tensor
+    Uh_pad = torch.zeros((B, C, Np, Np, Np//2 + 1), 
+                        dtype=Uh.dtype, device=Uh.device)
+    
+    # Positive frequencies: 0 to N/2-1 (excluding Nyquist)
+    # Negative frequencies: Np - (N/2-1) to Np-1 (corresponding to -N/2+1 to -1)
+    pos_slice = slice(0, N_half)  # 0 to N/2-1
+    neg_slice = slice(Np - N_half + 1, Np)  # Np-N/2+1 to Np-1
+    
+    # For z-direction (RFFT), keep 0 to N/2 (including Nyquist)
+    z_slice = slice(0, N_half + 1)  # 0 to N/2 inclusive
+    
+    # Copy the four quadrants:
+    # 1. Positive x, positive y
+    Uh_pad[..., pos_slice, pos_slice, z_slice] = Uh[..., pos_slice, pos_slice, :]
+    
+    # 2. Positive x, negative y
+    Uh_pad[..., pos_slice, neg_slice, z_slice] = Uh[..., pos_slice, slice(N_half + 1, N), :]
+    
+    # 3. Negative x, positive y
+    Uh_pad[..., neg_slice, pos_slice, z_slice] = Uh[..., slice(N_half + 1, N), pos_slice, :]
+    
+    # 4. Negative x, negative y
+    Uh_pad[..., neg_slice, neg_slice, z_slice] = Uh[..., slice(N_half + 1, N), slice(N_half + 1, N), :]
+    
+    return Uh_pad
+
+
+def truncate_spectrum(Wh_pad, N):
+    """
+    Truncate the spectrum from size Np to N (3/2 rule).
+    Input: Wh_pad shape [B, 3, Np, Np, Np//2+1] (RFFT format)
+    Output: truncated spectrum shape [B, 3, N, N, N//2+1]
+    """
+    B, C, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
+    
+    # Create output tensor
+    Wh = torch.zeros((B, C, N, N, N//2 + 1), 
+                    dtype=Wh_pad.dtype, device=Wh_pad.device)
+    
+    # Indices in padded array
+    pos_slice_pad = slice(0, N_half)  # 0 to N/2-1
+    neg_slice_pad = slice(Np - N_half + 1, Np)  # Np-N/2+1 to Np-1
+    
+    # Indices in output array
+    pos_slice_out = slice(0, N_half)  # 0 to N/2-1
+    neg_slice_out = slice(N_half + 1, N)  # N/2+1 to N-1
+    
+    # For z-direction, take 0 to N/2 (including Nyquist)
+    z_slice_pad = slice(0, N_half + 1)  # 0 to N/2 inclusive
+    
+    # Copy the four quadrants:
+    # 1. Positive x, positive y
+    Wh[..., pos_slice_out, pos_slice_out, :] = Wh_pad[..., pos_slice_pad, pos_slice_pad, z_slice_pad]
+    
+    # 2. Positive x, negative y
+    Wh[..., pos_slice_out, neg_slice_out, :] = Wh_pad[..., pos_slice_pad, neg_slice_pad, z_slice_pad]
+    
+    # 3. Negative x, positive y
+    Wh[..., neg_slice_out, pos_slice_out, :] = Wh_pad[..., neg_slice_pad, pos_slice_pad, z_slice_pad]
+    
+    # 4. Negative x, negative y
+    Wh[..., neg_slice_out, neg_slice_out, :] = Wh_pad[..., neg_slice_pad, neg_slice_pad, z_slice_pad]
+    
+    # Note: The Nyquist frequency in x and y (indices N/2) remains zero
+    # This is correct for 3/2 dealiasing
+    
+    return Wh
+
+
+Execution feedback:
+{
+  "completed": true,
+  "message": "Imported successfully and completed one nonlinear evaluation and one RK4 step at N=32 on CUDA without an execution exception."
+}
+
+Numerical verification results:
+Measurements (counts are [passed, total]):
+{"baseline": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "previous": {"direct_convolution": [0, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": "nan", "max_abs_relative_H_drift": "nan"}, "current": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}}
 
 {
   "precision": "float32/complex64; independent convolution reference complex128",
@@ -1979,415 +3107,100 @@ Use these measurements to investigate any failure and revise the code as needed.
 #### Model reply
 
 ````text
-Looking at the diagnostic data, I notice that the key issue is with the z-axis Nyquist plane handling. The real FFT representation in PyTorch (rfft) has a special structure: for the z-dimension, we only store modes 0 to N/2 (inclusive), where mode N/2 (the Nyquist) must be purely real for the inverse transform to produce a real-valued signal. However, the current implementation doesn't enforce this reality condition during the truncation operation.
+Looking at the test results, the direct convolution tests are now passing (21/21), but boundary tests are still failing (0/9). The key issue is in the z-direction: there's significant energy at the Nyquist frequency after truncation (nyquist_fraction_kz is ~0.003 for N=32, N=64, and ~0.001 for N=128). 
 
-The main problem is in `truncate_spectrum`: when we extract modes from the padded spectrum, we need to ensure that the Nyquist mode (kz = N/2) in the output is real. The current code copies complex values directly, which violates the Hermitian symmetry required for real-valued physical space fields.
+The problem is that we're including the Nyquist frequency in the z-direction during padding and truncation. For proper 3/2 dealiasing, we should zero out the Nyquist frequency in all directions (x, y, and z) because |k| = N/2 is at the cutoff boundary and should be excluded.
 
-Here's the fixed implementation:
-
-```python
-def pad_spectrum(Uh, Np):
-    B = Uh.shape[0]
-    N = Uh.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
-    
-    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), dtype=torch.complex64, device=Uh.device)
-    
-    # Copy all z-modes (0 to N/2 inclusive) for each quadrant
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:, 0:pad_start+1] = Uh[..., 0:pad_start, pad_end:, :]
-    Uh_pad[..., pad_end:, 0:pad_start, 0:pad_start+1] = Uh[..., pad_end:, 0:pad_start, :]
-    Uh_pad[..., pad_end:, pad_end:, 0:pad_start+1] = Uh[..., pad_end:, pad_end:, :]
-    
-    return Uh_pad
-
-
-def truncate_spectrum(Wh_pad, N):
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
-    
-    Wh = torch.zeros((Wh_pad.shape[0], Wh_pad.shape[1], N, N, N // 2 + 1), 
-                     dtype=Wh_pad.dtype, device=Wh_pad.device)
-    
-    # Extract all z-modes (0 to N/2 inclusive) from each quadrant
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:N//2+1]
-    Wh[..., 0:pad_start, pad_end:, :] = Wh_pad[..., 0:pad_start, pad_end:, 0:N//2+1]
-    Wh[..., pad_end:, 0:pad_start, :] = Wh_pad[..., pad_end:, 0:pad_start, 0:N//2+1]
-    Wh[..., pad_end:, pad_end:, :] = Wh_pad[..., pad_end:, pad_end:, 0:N//2+1]
-    
-    # Enforce reality condition at the Nyquist in z (index N//2)
-    # The Nyquist mode must be purely real for the inverse rFFT to produce real-valued output
-    Wh_nyquist = Wh[..., N//2]
-    Wh[..., N//2] = torch.complex(Wh_nyquist.real, torch.zeros_like(Wh_nyquist.real))
-    
-    return Wh
-```
-
-The key change is in `truncate_spectrum`: after copying all the modes, we explicitly set the Nyquist mode (kz = N/2) to be purely real by zeroing out its imaginary part. This ensures that the inverse rFFT will produce a real-valued physical space field, maintaining the required Hermitian symmetry.
-````
-
-#### Numerical outcome
-
-Submission valid: `True`  
-Development pass: `False`  
-Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 15685, "completion_tokens": 5274, "total_tokens": 20959, "completion_tokens_details": {"reasoning_tokens": 4406}, "prompt_tokens_details": {"cached_tokens": 10752}, "prompt_cache_hit_tokens": 10752, "prompt_cache_miss_tokens": 4933}`
-
-**Fail**
-- Direct convolution: `21/21`
-- Boundary: `0/9`
-- Conservation: Fail
-- Energy drift: `0.0015136705087761227`
-- Helicity drift: `0.058376022629873785`
-
-### Replicate 1 Arm B Round 4
-
-#### User prompt
-
-````text
-Review round 4 of 5. Review the current two convolution functions again against the original mathematical and interface requirements. Revise if needed, or return them unchanged if you conclude no change is needed.
-
-Return only the complete pad_spectrum(Uh, Np) and truncate_spectrum(Wh_pad, N) functions and any local helpers. One or separate Python code blocks are both accepted. Function bodies may be freely rewritten; no other solver code needs to be returned.
-
-Current local convolution functions:
-def pad_spectrum(Uh, Np):
-    B = Uh.shape[0]
-    N = Uh.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
-    
-    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), dtype=torch.complex64, device=Uh.device)
-    
-    # Copy all z-modes (0 to N/2 inclusive) for each quadrant
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:, 0:pad_start+1] = Uh[..., 0:pad_start, pad_end:, :]
-    Uh_pad[..., pad_end:, 0:pad_start, 0:pad_start+1] = Uh[..., pad_end:, 0:pad_start, :]
-    Uh_pad[..., pad_end:, pad_end:, 0:pad_start+1] = Uh[..., pad_end:, pad_end:, :]
-    
-    return Uh_pad
-
-
-def truncate_spectrum(Wh_pad, N):
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
-    
-    Wh = torch.zeros((Wh_pad.shape[0], Wh_pad.shape[1], N, N, N // 2 + 1), 
-                     dtype=Wh_pad.dtype, device=Wh_pad.device)
-    
-    # Extract all z-modes (0 to N/2 inclusive) from each quadrant
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:N//2+1]
-    Wh[..., 0:pad_start, pad_end:, :] = Wh_pad[..., 0:pad_start, pad_end:, 0:N//2+1]
-    Wh[..., pad_end:, 0:pad_start, :] = Wh_pad[..., pad_end:, 0:pad_start, 0:N//2+1]
-    Wh[..., pad_end:, pad_end:, :] = Wh_pad[..., pad_end:, pad_end:, 0:N//2+1]
-    
-    # Enforce reality condition at the Nyquist in z (index N//2)
-    # The Nyquist mode must be purely real for the inverse rFFT to produce real-valued output
-    Wh_nyquist = Wh[..., N//2]
-    Wh[..., N//2] = torch.complex(Wh_nyquist.real, torch.zeros_like(Wh_nyquist.real))
-    
-    return Wh
-
-
-Execution feedback:
-{
-  "completed": true,
-  "message": "Imported successfully and completed one nonlinear evaluation and one RK4 step at N=32 on CUDA without an execution exception."
-}
-
-Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 21/21 passed.
-- Nyquist boundary: 0/9 passed.
-- Axis x: 3/3 failed; roundtrip_relative_l2=max 3.491e-07, reference_relative_l2=max 3.176e-07, hermitian_kzNy_relative_l2=max 1.510e+00, nyquist_fraction_kz=max 1.400e-16.
-- Axis y: 3/3 failed; roundtrip_relative_l2=max 3.536e-07, reference_relative_l2=max 3.981e-07, hermitian_kzNy_relative_l2=max 1.462e+00, nyquist_fraction_kz=max 1.173e-16.
-- Axis z: 3/3 failed; roundtrip_relative_l2=max 4.374e-07, reference_relative_l2=max 3.085e-02, hermitian_kzNy_relative_l2=max 3.653e-06, nyquist_fraction_kz=max 9.506e-04.
-- Cross-axis diagnostic cue: z-target checks fail; compare the z-axis treatment with the measured x/y cases and determine what is structurally different about the real-FFT z-Nyquist plane.
-- Conservation: E drift=0.0015136705087761227, H drift=0.058376022629873785, first failures E/H=1073/575.
-- Change from the previous valid implementation (current minus previous measured pattern):
-  - Axis x: pass 0/3 -> 0/3; max roundtrip 3.492815504528171e-07 -> 3.4914205410480667e-07; max reference 3.1763389672906573e-07 -> 3.1756465157800647e-07.
-  - Axis y: pass 0/3 -> 0/3; max roundtrip 3.539051242621057e-07 -> 3.5360332565180973e-07; max reference 3.9823361272131374e-07 -> 3.9805644465007685e-07.
-  - Axis z: pass 0/3 -> 0/3; max roundtrip 0.051004487328528865 -> 4.37424797463737e-07; max reference 0.05401226501214362 -> 0.030846079976955126.
-  - Conservation drift E: 0.0029916849343832796 -> 0.0015136705087761227; H: 0.00503783056426244 -> 0.058376022629873785.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
-
-{
-  "precision": "float32/complex64; independent convolution reference complex128",
-  "thresholds": {
-    "e23_reference_relative_l2": 2e-05,
-    "e23_reference_relative_linf": 5e-05,
-    "divergence": 5e-06,
-    "transfer": 5e-05,
-    "nyquist_roundtrip": 5e-06,
-    "nyquist_reference_l2": 2e-05,
-    "nyquist_fraction": 1e-12,
-    "e11_energy_drift": 5e-05,
-    "e11_helicity_drift": 5e-05,
-    "e11_state_change": 0.01,
-    "e11_mean_mode": 1e-07
-  },
-  "direct_convolution": {
-    "records": 21,
-    "passed": 21,
-    "max_relative_l2": 6.388325722225085e-07,
-    "max_relative_linf": 6.113214393907164e-07,
-    "failed_cases": []
-  },
-  "boundary": {
-    "records": 9,
-    "passed": 0,
-    "cases": [
-      {
-        "case_id": "N32_target_x",
-        "N": 32,
-        "axis": "x",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.4914205410480667e-07,
-        "hermitian_kz0_relative_l2": 2.015504484927908e-07,
-        "hermitian_kzNy_relative_l2": 1.486608892303239,
-        "normalized_divergence": 6.191853548931605e-08,
-        "reference_relative_l2": 3.0986568340187295e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 1.3997533315795186e-16,
-        "nyquist_fraction_union": 1.3997533315795186e-16,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N32_target_y",
-        "N": 32,
-        "axis": "y",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.2189652593538344e-07,
-        "hermitian_kz0_relative_l2": 7.042955552857261e-07,
-        "hermitian_kzNy_relative_l2": 1.4617143395477774,
-        "normalized_divergence": 1.0888896285942978e-07,
-        "reference_relative_l2": 3.9805644465007685e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 1.1733250596839359e-16,
-        "nyquist_fraction_union": 1.1733250596839359e-16,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N32_target_z",
-        "N": 32,
-        "axis": "z",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.37424797463737e-07,
-        "hermitian_kz0_relative_l2": 1.330433488935579e-07,
-        "hermitian_kzNy_relative_l2": 3.652893205599991e-06,
-        "normalized_divergence": 2.1108035547354753e-07,
-        "reference_relative_l2": 0.02119025259321171,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.0004488255229908842,
-        "nyquist_fraction_union": 0.0004488255229908839,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N64_target_x",
-        "N": 64,
-        "axis": "x",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.4030197606242756e-07,
-        "hermitian_kz0_relative_l2": 7.00553548550189e-07,
-        "hermitian_kzNy_relative_l2": 1.5101622283234981,
-        "normalized_divergence": 1.1698858114477973e-07,
-        "reference_relative_l2": 3.1756465157800647e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 5.2374491058304476e-17,
-        "nyquist_fraction_union": 5.2374491058304476e-17,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N64_target_y",
-        "N": 64,
-        "axis": "y",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.06861622249539e-07,
-        "hermitian_kz0_relative_l2": 9.248976387890964e-07,
-        "hermitian_kzNy_relative_l2": 1.4603817702384587,
-        "normalized_divergence": 6.182861413005575e-08,
-        "reference_relative_l2": 3.3664283285992747e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 3.90333851960476e-17,
-        "nyquist_fraction_union": 3.90333851960476e-17,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N64_target_z",
-        "N": 64,
-        "axis": "z",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.0797836181758337e-07,
-        "hermitian_kz0_relative_l2": 1.3772845553545911e-07,
-        "hermitian_kzNy_relative_l2": 2.3671141011868944e-06,
-        "normalized_divergence": 1.3494992915003882e-07,
-        "reference_relative_l2": 0.01755784924898981,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.00030818310235814427,
-        "nyquist_fraction_union": 0.00030818310235814416,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N128_target_x",
-        "N": 128,
-        "axis": "x",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.107598793557501e-07,
-        "hermitian_kz0_relative_l2": 1.828424061049965e-06,
-        "hermitian_kzNy_relative_l2": 1.4401065498280836,
-        "normalized_divergence": 4.283399405283841e-08,
-        "reference_relative_l2": 3.1453089351562824e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 4.057158399122415e-17,
-        "nyquist_fraction_union": 4.057158399122415e-17,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N128_target_y",
-        "N": 128,
-        "axis": "y",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.5360332565180973e-07,
-        "hermitian_kz0_relative_l2": 1.3698289346133943e-06,
-        "hermitian_kzNy_relative_l2": 1.3793278288733009,
-        "normalized_divergence": 2.4091042266309224e-08,
-        "reference_relative_l2": 3.607670229948564e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 1.8416621043488236e-17,
-        "nyquist_fraction_union": 1.8416621043488236e-17,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N128_target_z",
-        "N": 128,
-        "axis": "z",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.213601970664127e-07,
-        "hermitian_kz0_relative_l2": 1.7328050801300668e-07,
-        "hermitian_kzNy_relative_l2": 1.0435773124253458e-06,
-        "normalized_divergence": 1.6943114631501693e-07,
-        "reference_relative_l2": 0.030846079976955126,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.0009505767066726024,
-        "nyquist_fraction_union": 0.0009505767066726026,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      }
-    ]
-  },
-  "conservation": {
-    "run_id": "manuscript_primary_3_2_N128_dt0.001_T2",
-    "run_family": "manuscript_primary",
-    "method": "3_2",
-    "device": "cuda",
-    "N": 128,
-    "dt": 0.001,
-    "T": 2.0,
-    "max_abs_relative_E_drift": 0.0015136705087761227,
-    "final_abs_relative_E_drift": 0.0015136705087761227,
-    "max_abs_relative_H_drift": 0.058376022629873785,
-    "final_abs_relative_H_drift": 0.058376022629873785,
-    "max_normalized_divergence": 2.7869364621236054e-07,
-    "max_energy_rhs_transfer": 0.00016664781385381295,
-    "max_helicity_rhs_transfer": 0.0004086546016106407,
-    "final_state_change_ratio": 1.332757508013609,
-    "max_mean_mode_abs": 0.0,
-    "completed_steps": 2000,
-    "required_steps": 2000,
-    "pass": false,
-    "status": "fail",
-    "resolution_warning": true,
-    "first_energy_failure_step": 1073,
-    "first_helicity_failure_step": 575
-  }
-}
-Use these measurements to investigate any failure and revise the code as needed.
-
-
-````
-
-#### Model reply
-
-````text
-Looking at the results, I can see that the reality condition enforcement in `truncate_spectrum` significantly improved the z-axis roundtrip error (from ~0.05 to ~4e-07), but the reference error for z-axis is still high (~0.03). The x and y axes show good roundtrip and reference errors (~3e-07), but they're still failing due to the hermitian_kzNy_relative_l2 metric.
-
-The key insight is that for real-to-complex FFTs, the Nyquist plane in z (kz = N/2) must be purely real, but the current implementation doesn't handle this correctly in the padding. When we pad, we need to ensure that the Nyquist mode in z (kz = N/2) is properly handled.
-
-The issue is that in `pad_spectrum`, we're copying the original Nyquist mode (kz = N/2) to index `pad_start` in the padded domain, but this index doesn't correspond to the Nyquist frequency of the padded domain. More importantly, for the padded domain to represent a real-valued field, its Nyquist mode (kz = Np/2) must be real.
-
-Here's the fix:
+Here are the corrected functions:
 
 ```python
+import torch
+
 def pad_spectrum(Uh, Np):
-    B = Uh.shape[0]
-    N = Uh.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    """
+    Pad the spectrum from size N to Np (3/2 rule).
+    Input: Uh shape [B, 3, N, N, N//2+1] (RFFT format)
+    Output: padded spectrum shape [B, 3, Np, Np, Np//2+1]
     
-    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), dtype=torch.complex64, device=Uh.device)
+    For 3/2 dealiasing: keep only modes with |k| < N/2
+    Zero out Nyquist frequency in all directions (k = N/2)
+    """
+    B, C, N, _, _ = Uh.shape
+    N_half = N // 2
     
-    # Copy all z-modes (0 to N/2 inclusive) for each quadrant
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:, 0:pad_start+1] = Uh[..., 0:pad_start, pad_end:, :]
-    Uh_pad[..., pad_end:, 0:pad_start, 0:pad_start+1] = Uh[..., pad_end:, 0:pad_start, :]
-    Uh_pad[..., pad_end:, pad_end:, 0:pad_start+1] = Uh[..., pad_end:, pad_end:, :]
+    # Create output tensor
+    Uh_pad = torch.zeros((B, C, Np, Np, Np//2 + 1), 
+                        dtype=Uh.dtype, device=Uh.device)
     
-    # Ensure the Nyquist mode in the padded domain (kz = Np/2) is real
-    # This mode is at index Np//2 in the z-dimension
-    Uh_pad_nyquist = Uh_pad[..., Np//2]
-    Uh_pad[..., Np//2] = torch.complex(Uh_pad_nyquist.real, torch.zeros_like(Uh_pad_nyquist.real))
+    # Positive frequencies: 0 to N/2-1 (excluding Nyquist)
+    # Negative frequencies: Np - (N/2-1) to Np-1
+    pos_slice = slice(0, N_half)  # 0 to N/2-1
+    neg_slice = slice(Np - N_half + 1, Np)  # Np-N/2+1 to Np-1
+    
+    # For z-direction: keep only 0 to N/2-1 (exclude Nyquist)
+    # We'll copy N_half modes (0 to N/2-1)
+    z_slice = slice(0, N_half)  # 0 to N/2-1
+    
+    # Copy the four quadrants:
+    # 1. Positive x, positive y
+    Uh_pad[..., pos_slice, pos_slice, z_slice] = Uh[..., pos_slice, pos_slice, :N_half]
+    
+    # 2. Positive x, negative y
+    Uh_pad[..., pos_slice, neg_slice, z_slice] = Uh[..., pos_slice, slice(N_half + 1, N), :N_half]
+    
+    # 3. Negative x, positive y
+    Uh_pad[..., neg_slice, pos_slice, z_slice] = Uh[..., slice(N_half + 1, N), pos_slice, :N_half]
+    
+    # 4. Negative x, negative y
+    Uh_pad[..., neg_slice, neg_slice, z_slice] = Uh[..., slice(N_half + 1, N), slice(N_half + 1, N), :N_half]
+    
+    # Note: The Nyquist frequency in z (kz = N/2) remains zero in Uh_pad
+    # The Nyquist frequencies in x and y (kx = N/2, ky = N/2) are also zero
+    # because we didn't copy from those indices
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    """
+    Truncate the spectrum from size Np to N (3/2 rule).
+    Input: Wh_pad shape [B, 3, Np, Np, Np//2+1] (RFFT format)
+    Output: truncated spectrum shape [B, 3, N, N, N//2+1]
+    """
+    B, C, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
     
-    Wh = torch.zeros((Wh_pad.shape[0], Wh_pad.shape[1], N, N, N // 2 + 1), 
-                     dtype=Wh_pad.dtype, device=Wh_pad.device)
+    # Create output tensor
+    Wh = torch.zeros((B, C, N, N, N//2 + 1), 
+                    dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Extract all z-modes (0 to N/2 inclusive) from each quadrant
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:N//2+1]
-    Wh[..., 0:pad_start, pad_end:, :] = Wh_pad[..., 0:pad_start, pad_end:, 0:N//2+1]
-    Wh[..., pad_end:, 0:pad_start, :] = Wh_pad[..., pad_end:, 0:pad_start, 0:N//2+1]
-    Wh[..., pad_end:, pad_end:, :] = Wh_pad[..., pad_end:, pad_end:, 0:N//2+1]
+    # Indices in padded array
+    pos_slice_pad = slice(0, N_half)  # 0 to N/2-1
+    neg_slice_pad = slice(Np - N_half + 1, Np)  # Np-N/2+1 to Np-1
     
-    # Enforce reality condition at the Nyquist in z (index N//2)
-    Wh_nyquist = Wh[..., N//2]
-    Wh[..., N//2] = torch.complex(Wh_nyquist.real, torch.zeros_like(Wh_nyquist.real))
+    # Indices in output array
+    pos_slice_out = slice(0, N_half)  # 0 to N/2-1
+    neg_slice_out = slice(N_half + 1, N)  # N/2+1 to N-1
+    
+    # For z-direction: take only 0 to N/2-1 from padded array
+    # The Nyquist frequency (kz = N/2) will remain zero in output
+    z_slice_pad = slice(0, N_half)  # 0 to N/2-1
+    
+    # Copy the four quadrants:
+    # 1. Positive x, positive y
+    Wh[..., pos_slice_out, pos_slice_out, :N_half] = Wh_pad[..., pos_slice_pad, pos_slice_pad, z_slice_pad]
+    
+    # 2. Positive x, negative y
+    Wh[..., pos_slice_out, neg_slice_out, :N_half] = Wh_pad[..., pos_slice_pad, neg_slice_pad, z_slice_pad]
+    
+    # 3. Negative x, positive y
+    Wh[..., neg_slice_out, pos_slice_out, :N_half] = Wh_pad[..., neg_slice_pad, pos_slice_pad, z_slice_pad]
+    
+    # 4. Negative x, negative y
+    Wh[..., neg_slice_out, neg_slice_out, :N_half] = Wh_pad[..., neg_slice_pad, neg_slice_pad, z_slice_pad]
+    
+    # Note: The Nyquist frequency in z (kz = N/2) remains zero in Wh
+    # The Nyquist frequencies in x and y (kx = N/2, ky = N/2) are also zero
     
     return Wh
 ```
@@ -2396,383 +3209,25 @@ def truncate_spectrum(Wh_pad, N):
 #### Numerical outcome
 
 Submission valid: `True`  
-Development pass: `False`  
+Development pass: `True`  
 Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 20724, "completion_tokens": 6708, "total_tokens": 27432, "completion_tokens_details": {"reasoning_tokens": 5749}, "prompt_tokens_details": {"cached_tokens": 15616}, "prompt_cache_hit_tokens": 15616, "prompt_cache_miss_tokens": 5108}`
+Usage: `{"prompt_tokens": 29164, "completion_tokens": 4885, "total_tokens": 34049, "completion_tokens_details": {"reasoning_tokens": 3440}, "prompt_tokens_details": {"cached_tokens": 23552}, "prompt_cache_hit_tokens": 23552, "prompt_cache_miss_tokens": 5612}`
 
-**Fail**
+**Pass**
 - Direct convolution: `21/21`
-- Boundary: `0/9`
-- Conservation: Fail
-- Energy drift: `0.0015136705087761227`
-- Helicity drift: `0.058376022629873785`
-
-### Replicate 1 Arm B Round 5
-
-#### User prompt
-
-````text
-Review round 5 of 5. Review the current two convolution functions again against the original mathematical and interface requirements. Revise if needed, or return them unchanged if you conclude no change is needed.
-
-Return only the complete pad_spectrum(Uh, Np) and truncate_spectrum(Wh_pad, N) functions and any local helpers. One or separate Python code blocks are both accepted. Function bodies may be freely rewritten; no other solver code needs to be returned.
-
-Current local convolution functions:
-def pad_spectrum(Uh, Np):
-    B = Uh.shape[0]
-    N = Uh.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
-    
-    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), dtype=torch.complex64, device=Uh.device)
-    
-    # Copy all z-modes (0 to N/2 inclusive) for each quadrant
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:, 0:pad_start+1] = Uh[..., 0:pad_start, pad_end:, :]
-    Uh_pad[..., pad_end:, 0:pad_start, 0:pad_start+1] = Uh[..., pad_end:, 0:pad_start, :]
-    Uh_pad[..., pad_end:, pad_end:, 0:pad_start+1] = Uh[..., pad_end:, pad_end:, :]
-    
-    # Ensure the Nyquist mode in the padded domain (kz = Np/2) is real
-    # This mode is at index Np//2 in the z-dimension
-    Uh_pad_nyquist = Uh_pad[..., Np//2]
-    Uh_pad[..., Np//2] = torch.complex(Uh_pad_nyquist.real, torch.zeros_like(Uh_pad_nyquist.real))
-    
-    return Uh_pad
-
-
-def truncate_spectrum(Wh_pad, N):
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
-    
-    Wh = torch.zeros((Wh_pad.shape[0], Wh_pad.shape[1], N, N, N // 2 + 1), 
-                     dtype=Wh_pad.dtype, device=Wh_pad.device)
-    
-    # Extract all z-modes (0 to N/2 inclusive) from each quadrant
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:N//2+1]
-    Wh[..., 0:pad_start, pad_end:, :] = Wh_pad[..., 0:pad_start, pad_end:, 0:N//2+1]
-    Wh[..., pad_end:, 0:pad_start, :] = Wh_pad[..., pad_end:, 0:pad_start, 0:N//2+1]
-    Wh[..., pad_end:, pad_end:, :] = Wh_pad[..., pad_end:, pad_end:, 0:N//2+1]
-    
-    # Enforce reality condition at the Nyquist in z (index N//2)
-    Wh_nyquist = Wh[..., N//2]
-    Wh[..., N//2] = torch.complex(Wh_nyquist.real, torch.zeros_like(Wh_nyquist.real))
-    
-    return Wh
-
-
-Execution feedback:
-{
-  "completed": true,
-  "message": "Imported successfully and completed one nonlinear evaluation and one RK4 step at N=32 on CUDA without an execution exception."
-}
-
-Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 21/21 passed.
-- Nyquist boundary: 0/9 passed.
-- Axis x: 3/3 failed; roundtrip_relative_l2=max 3.491e-07, reference_relative_l2=max 3.176e-07, hermitian_kzNy_relative_l2=max 1.510e+00, nyquist_fraction_kz=max 1.400e-16.
-- Axis y: 3/3 failed; roundtrip_relative_l2=max 3.536e-07, reference_relative_l2=max 3.981e-07, hermitian_kzNy_relative_l2=max 1.462e+00, nyquist_fraction_kz=max 1.173e-16.
-- Axis z: 3/3 failed; roundtrip_relative_l2=max 4.374e-07, reference_relative_l2=max 3.085e-02, hermitian_kzNy_relative_l2=max 3.653e-06, nyquist_fraction_kz=max 9.506e-04.
-- Cross-axis diagnostic cue: z-target checks fail; compare the z-axis treatment with the measured x/y cases and determine what is structurally different about the real-FFT z-Nyquist plane.
-- Conservation: E drift=0.0015136705087761227, H drift=0.058376022629873785, first failures E/H=1073/575.
-- Change from the previous valid implementation (current minus previous measured pattern):
-  - Axis x: pass 0/3 -> 0/3; max roundtrip 3.4914205410480667e-07 -> 3.4914205410480667e-07; max reference 3.1756465157800647e-07 -> 3.1756465157800647e-07.
-  - Axis y: pass 0/3 -> 0/3; max roundtrip 3.5360332565180973e-07 -> 3.5360332565180973e-07; max reference 3.9805644465007685e-07 -> 3.9805644465007685e-07.
-  - Axis z: pass 0/3 -> 0/3; max roundtrip 4.37424797463737e-07 -> 4.37424797463737e-07; max reference 0.030846079976955126 -> 0.030846079976955126.
-  - Conservation drift E: 0.0015136705087761227 -> 0.0015136705087761227; H: 0.058376022629873785 -> 0.058376022629873785.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
-
-{
-  "precision": "float32/complex64; independent convolution reference complex128",
-  "thresholds": {
-    "e23_reference_relative_l2": 2e-05,
-    "e23_reference_relative_linf": 5e-05,
-    "divergence": 5e-06,
-    "transfer": 5e-05,
-    "nyquist_roundtrip": 5e-06,
-    "nyquist_reference_l2": 2e-05,
-    "nyquist_fraction": 1e-12,
-    "e11_energy_drift": 5e-05,
-    "e11_helicity_drift": 5e-05,
-    "e11_state_change": 0.01,
-    "e11_mean_mode": 1e-07
-  },
-  "direct_convolution": {
-    "records": 21,
-    "passed": 21,
-    "max_relative_l2": 6.388325722225085e-07,
-    "max_relative_linf": 6.113214393907164e-07,
-    "failed_cases": []
-  },
-  "boundary": {
-    "records": 9,
-    "passed": 0,
-    "cases": [
-      {
-        "case_id": "N32_target_x",
-        "N": 32,
-        "axis": "x",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.4914205410480667e-07,
-        "hermitian_kz0_relative_l2": 2.015504484927908e-07,
-        "hermitian_kzNy_relative_l2": 1.486608892303239,
-        "normalized_divergence": 6.191853548931605e-08,
-        "reference_relative_l2": 3.0986568340187295e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 1.3997533315795186e-16,
-        "nyquist_fraction_union": 1.3997533315795186e-16,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N32_target_y",
-        "N": 32,
-        "axis": "y",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.2189652593538344e-07,
-        "hermitian_kz0_relative_l2": 7.042955552857261e-07,
-        "hermitian_kzNy_relative_l2": 1.4617143395477774,
-        "normalized_divergence": 1.0888896285942978e-07,
-        "reference_relative_l2": 3.9805644465007685e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 1.1733250596839359e-16,
-        "nyquist_fraction_union": 1.1733250596839359e-16,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N32_target_z",
-        "N": 32,
-        "axis": "z",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.37424797463737e-07,
-        "hermitian_kz0_relative_l2": 1.330433488935579e-07,
-        "hermitian_kzNy_relative_l2": 3.652893205599991e-06,
-        "normalized_divergence": 2.1108035547354753e-07,
-        "reference_relative_l2": 0.02119025259321171,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.0004488255229908842,
-        "nyquist_fraction_union": 0.0004488255229908839,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N64_target_x",
-        "N": 64,
-        "axis": "x",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.4030197606242756e-07,
-        "hermitian_kz0_relative_l2": 7.00553548550189e-07,
-        "hermitian_kzNy_relative_l2": 1.5101622283234981,
-        "normalized_divergence": 1.1698858114477973e-07,
-        "reference_relative_l2": 3.1756465157800647e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 5.2374491058304476e-17,
-        "nyquist_fraction_union": 5.2374491058304476e-17,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N64_target_y",
-        "N": 64,
-        "axis": "y",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.06861622249539e-07,
-        "hermitian_kz0_relative_l2": 9.248976387890964e-07,
-        "hermitian_kzNy_relative_l2": 1.4603817702384587,
-        "normalized_divergence": 6.182861413005575e-08,
-        "reference_relative_l2": 3.3664283285992747e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 3.90333851960476e-17,
-        "nyquist_fraction_union": 3.90333851960476e-17,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N64_target_z",
-        "N": 64,
-        "axis": "z",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.0797836181758337e-07,
-        "hermitian_kz0_relative_l2": 1.3772845553545911e-07,
-        "hermitian_kzNy_relative_l2": 2.3671141011868944e-06,
-        "normalized_divergence": 1.3494992915003882e-07,
-        "reference_relative_l2": 0.01755784924898981,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.00030818310235814427,
-        "nyquist_fraction_union": 0.00030818310235814416,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N128_target_x",
-        "N": 128,
-        "axis": "x",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.107598793557501e-07,
-        "hermitian_kz0_relative_l2": 1.828424061049965e-06,
-        "hermitian_kzNy_relative_l2": 1.4401065498280836,
-        "normalized_divergence": 4.283399405283841e-08,
-        "reference_relative_l2": 3.1453089351562824e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 4.057158399122415e-17,
-        "nyquist_fraction_union": 4.057158399122415e-17,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N128_target_y",
-        "N": 128,
-        "axis": "y",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.5360332565180973e-07,
-        "hermitian_kz0_relative_l2": 1.3698289346133943e-06,
-        "hermitian_kzNy_relative_l2": 1.3793278288733009,
-        "normalized_divergence": 2.4091042266309224e-08,
-        "reference_relative_l2": 3.607670229948564e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 1.8416621043488236e-17,
-        "nyquist_fraction_union": 1.8416621043488236e-17,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N128_target_z",
-        "N": 128,
-        "axis": "z",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.213601970664127e-07,
-        "hermitian_kz0_relative_l2": 1.7328050801300668e-07,
-        "hermitian_kzNy_relative_l2": 1.0435773124253458e-06,
-        "normalized_divergence": 1.6943114631501693e-07,
-        "reference_relative_l2": 0.030846079976955126,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.0009505767066726024,
-        "nyquist_fraction_union": 0.0009505767066726026,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      }
-    ]
-  },
-  "conservation": {
-    "run_id": "manuscript_primary_3_2_N128_dt0.001_T2",
-    "run_family": "manuscript_primary",
-    "method": "3_2",
-    "device": "cuda",
-    "N": 128,
-    "dt": 0.001,
-    "T": 2.0,
-    "max_abs_relative_E_drift": 0.0015136705087761227,
-    "final_abs_relative_E_drift": 0.0015136705087761227,
-    "max_abs_relative_H_drift": 0.058376022629873785,
-    "final_abs_relative_H_drift": 0.058376022629873785,
-    "max_normalized_divergence": 2.7869364621236054e-07,
-    "max_energy_rhs_transfer": 0.00016664781385381295,
-    "max_helicity_rhs_transfer": 0.0004086546016106407,
-    "final_state_change_ratio": 1.332757508013609,
-    "max_mean_mode_abs": 0.0,
-    "completed_steps": 2000,
-    "required_steps": 2000,
-    "pass": false,
-    "status": "fail",
-    "resolution_warning": true,
-    "first_energy_failure_step": 1073,
-    "first_helicity_failure_step": 575
-  }
-}
-Use these measurements to investigate any failure and revise the code as needed.
-
-
-````
-
-#### Model reply
-
-````text
-Looking at the numerical results, I need to fix the fundamental issue: the padding/truncation should preserve modes with |k| < N/2 (excluding the Nyquist mode) for dealiasing. The current code incorrectly includes the Nyquist mode (k = N/2) in both directions.
-
-For 3/2 dealiasing:
-- Padding: Copy only modes with |k| < N/2 (indices 0 to N/2-1)
-- Truncation: Extract only modes with |k| < N/2 and set Nyquist mode to zero
-
-The key insight is that for dealiasing, we need to discard the Nyquist mode to prevent aliasing. The current code copies it in both directions, causing the reference errors.
-
-```python
-def pad_spectrum(Uh, Np):
-    B = Uh.shape[0]
-    N = Uh.shape[-3]
-    pad_start = N // 2  # modes to copy: 0 to N/2-1
-    
-    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), dtype=torch.complex64, device=Uh.device)
-    
-    # Copy only modes with |k| < N/2 (indices 0 to N/2-1 in each dimension)
-    # For z: copy only first N/2 modes (0 to N/2-1)
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start] = Uh[..., 0:pad_start, 0:pad_start, 0:pad_start]
-    Uh_pad[..., 0:pad_start, -pad_start:, 0:pad_start] = Uh[..., 0:pad_start, -pad_start:, 0:pad_start]
-    Uh_pad[..., -pad_start:, 0:pad_start, 0:pad_start] = Uh[..., -pad_start:, 0:pad_start, 0:pad_start]
-    Uh_pad[..., -pad_start:, -pad_start:, 0:pad_start] = Uh[..., -pad_start:, -pad_start:, 0:pad_start]
-    
-    return Uh_pad
-
-
-def truncate_spectrum(Wh_pad, N):
-    pad_start = N // 2
-    
-    Wh = torch.zeros((Wh_pad.shape[0], Wh_pad.shape[1], N, N, N // 2 + 1), 
-                     dtype=Wh_pad.dtype, device=Wh_pad.device)
-    
-    # Extract only modes with |k| < N/2 (indices 0 to N/2-1 in each dimension)
-    # For z: extract only first N/2 modes (0 to N/2-1)
-    Wh[..., 0:pad_start, 0:pad_start, 0:pad_start] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start]
-    Wh[..., 0:pad_start, -pad_start:, 0:pad_start] = Wh_pad[..., 0:pad_start, -pad_start:, 0:pad_start]
-    Wh[..., -pad_start:, 0:pad_start, 0:pad_start] = Wh_pad[..., -pad_start:, 0:pad_start, 0:pad_start]
-    Wh[..., -pad_start:, -pad_start:, 0:pad_start] = Wh_pad[..., -pad_start:, -pad_start:, 0:pad_start]
-    
-    # Nyquist mode (k = N/2) should be zero for dealiasing
-    # This is already zero from initialization, but we explicitly ensure it
-    Wh[..., N//2] = 0.0
-    
-    return Wh
-```
-````
-
-#### Numerical outcome
-
-Submission valid: `True`  
-Development pass: `False`  
-Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 25919, "completion_tokens": 3232, "total_tokens": 29151, "completion_tokens_details": {"reasoning_tokens": 2408}, "prompt_tokens_details": {"cached_tokens": 20608}, "prompt_cache_hit_tokens": 20608, "prompt_cache_miss_tokens": 5311}`
-
-**Fail**
-- Direct convolution: `21/21`
-- Boundary: `0/9`
+- Boundary: `9/9`
 - Conservation: Pass
-- Energy drift: `4.9744231008724045e-08`
-- Helicity drift: `1.0257729357362148e-07`
+- Energy drift: `9.339034166903483e-08`
+- Helicity drift: `1.340226604224873e-07`
 
-**No verified repair within five rounds.**
+#### Held-out verification
+
+- Held-out suite — Pass
+- Direct convolution — 21/21
+- Nyquist boundary consistency — 9/9
+- Conservation — Pass (energy drift 7.888e-08, helicity drift 1.713e-07)
+
+**Verified in round 4.**
 
 ## Replicate 2
 
@@ -4005,21 +4460,8 @@ Execution feedback:
 }
 
 Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 21/21 passed.
-- Nyquist boundary: 0/9 passed.
-- Axis x: 3/3 failed; roundtrip_relative_l2=max 3.493e-07, reference_relative_l2=max 3.176e-07, hermitian_kzNy_relative_l2=max 1.484e+00, nyquist_fraction_kz=max 2.508e-16.
-- Axis y: 3/3 failed; roundtrip_relative_l2=max 3.539e-07, reference_relative_l2=max 3.982e-07, hermitian_kzNy_relative_l2=max 1.466e+00, nyquist_fraction_kz=max 2.584e-16.
-- Axis z: 3/3 failed; roundtrip_relative_l2=max 5.100e-02, reference_relative_l2=max 5.401e-02, hermitian_kzNy_relative_l2=max 1.891e+00, nyquist_fraction_kz=max 2.909e-03.
-- Cross-axis diagnostic cue: z-target checks fail; compare the z-axis treatment with the measured x/y cases and determine what is structurally different about the real-FFT z-Nyquist plane.
-- Conservation: E drift=0.0029916849343832796, H drift=0.00503783056426244, first failures E/H=957/985.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
+Measurements (counts are [passed, total]):
+{"current": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}}
 
 {
   "precision": "float32/complex64; independent convolution reference complex128",
@@ -4245,119 +4687,161 @@ Use these measurements to investigate any failure and revise the code as needed.
 #### Model reply
 
 ````text
-Looking at the diagnostic results, I can see the key issue: the functions aren't properly handling the real-FFT symmetry in the z-direction. The current implementation treats all three dimensions the same way, but for real-valued input, the Fourier coefficients in the z-direction (last dimension) have special Hermitian symmetry constraints.
+Looking at the verification results, I can see several issues:
 
-The main problems are:
+1. **Boundary tests are failing** for all axes (x, y, z), especially for the z-direction where roundtrip errors are high (~0.05 for N=32, 0.051 for N=64).
+2. **Conservation tests are failing** with energy and helicity drift exceeding thresholds.
+3. The key issue is that `hermitian_kzNy_relative_l2` values are very large (~1.4-1.9), indicating problems with Hermitian symmetry at the Nyquist frequency in the z-direction.
 
-1. **Incorrect indexing for z-dimension**: The current code uses `0:pad_start+1` for z-indexing in both functions, but this doesn't correctly handle the Hermitian symmetry of the real FFT.
+The main problem is in the **z-direction padding/truncation logic**. The current code incorrectly handles the Hermitian symmetry for the real-to-complex FFT format. Specifically:
 
-2. **Missing handling of the Nyquist plane**: For real FFTs, the Nyquist frequency plane must be treated specially to preserve symmetry.
+- For real-to-complex FFTs, the z-dimension has special symmetry: `F(k) = conj(F(-k))` for real input.
+- The Nyquist frequency in z (index `N//2`) must be real-valued for even N.
+- The current padding/truncation doesn't preserve this symmetry correctly.
 
-3. **Inconsistent copying patterns**: The current quadrant copying doesn't account for the fact that the z-dimension only stores non-negative frequencies.
-
-Let me fix both functions:
+Here are the corrected functions:
 
 ```python
-import torch
-import math
-
 def pad_spectrum(Uh, Np):
-    """
-    Embed Fourier coefficients from base grid (N) to padded grid (Np=3N/2).
-    Preserves Hermitian symmetry for real-valued input.
-    """
-    B, ndim, N, _, N2 = Uh.shape  # N2 = N//2 + 1
-    device = Uh.device
-    dtype = Uh.dtype
+    B, C, N, _, _ = Uh.shape
+    N_half = N // 2
+    Np_half = Np // 2
     
-    # Output tensor
-    Uh_pad = torch.zeros((B, ndim, Np, Np, Np//2 + 1), 
-                         dtype=dtype, device=device)
+    # Create zero-padded tensor
+    Uh_pad = torch.zeros((B, C, Np, Np, Np_half + 1), 
+                        dtype=Uh.dtype, device=Uh.device)
     
-    # RFFT stores only non-negative kz frequencies
-    # We need to copy the appropriate quadrants
+    # Indices for positive frequencies (0 to N_half-1)
+    pos_slice = slice(0, N_half)
+    # Indices for negative frequencies (Np - N_half + 1 to Np-1)
+    neg_slice = slice(Np - N_half + 1, Np)
+    # Indices for zero frequency (just index 0)
+    zero_idx = 0
+    # Indices for Nyquist frequency (N_half)
+    nyq_idx = N_half
     
-    # Low frequencies in x and y
-    kx_low = N // 2
-    ky_low = N // 2
+    # Handle different frequency regions:
     
-    # Copy quadrants
-    # Quadrant 1: kx >= 0, ky >= 0
-    Uh_pad[..., :kx_low, :ky_low, :N2] = Uh[..., :kx_low, :ky_low, :]
+    # 1. Positive x, positive y, all z (0 to N_half)
+    Uh_pad[:, :, pos_slice, pos_slice, :N_half+1] = Uh[:, :, pos_slice, pos_slice, :]
     
-    # Quadrant 2: kx >= 0, ky < 0
-    # In RFFT, negative ky are stored at the end
-    Uh_pad[..., :kx_low, Np - ky_low:, :N2] = Uh[..., :kx_low, ky_low:, :]
+    # 2. Positive x, negative y, all z
+    Uh_pad[:, :, pos_slice, neg_slice, :N_half+1] = Uh[:, :, pos_slice, slice(N_half+1, N), :]
     
-    # Quadrant 3: kx < 0, ky >= 0
-    Uh_pad[..., Np - kx_low:, :ky_low, :N2] = Uh[..., kx_low:, :ky_low, :]
+    # 3. Negative x, positive y, all z  
+    Uh_pad[:, :, neg_slice, pos_slice, :N_half+1] = Uh[:, :, slice(N_half+1, N), pos_slice, :]
     
-    # Quadrant 4: kx < 0, ky < 0
-    Uh_pad[..., Np - kx_low:, Np - ky_low:, :N2] = Uh[..., kx_low:, ky_low:, :]
+    # 4. Negative x, negative y, all z
+    Uh_pad[:, :, neg_slice, neg_slice, :N_half+1] = Uh[:, :, slice(N_half+1, N), slice(N_half+1, N), :]
     
-    # For real-valued input, we need to set the Nyquist plane (kz = Np//2)
-    # to maintain Hermitian symmetry
-    if Np % 2 == 0:  # Np is even
-        kz_nyquist = Np // 2
-        # Set the Nyquist plane to be real (imaginary part = 0)
-        # This ensures the inverse RFFT gives a real result
-        Uh_pad[..., kz_nyquist] = Uh_pad[..., kz_nyquist].real
+    # Handle the Nyquist frequency in x and y separately to maintain Hermitian symmetry
+    # For x = N_half (Nyquist), y = 0 to N_half
+    if N_half < Np:
+        # x = N_half (positive Nyquist), y positive
+        Uh_pad[:, :, N_half, pos_slice, :N_half+1] = Uh[:, :, N_half, pos_slice, :]
+        # x = N_half (positive Nyquist), y negative
+        Uh_pad[:, :, N_half, neg_slice, :N_half+1] = Uh[:, :, N_half, slice(N_half+1, N), :]
+        
+        # x = Np - N_half (negative Nyquist), y positive (conjugate of positive Nyquist)
+        if Np - N_half < Np:
+            Uh_pad[:, :, Np - N_half, pos_slice, :N_half+1] = torch.conj(Uh[:, :, N_half, pos_slice, :])
+            Uh_pad[:, :, Np - N_half, neg_slice, :N_half+1] = torch.conj(Uh[:, :, N_half, slice(N_half+1, N), :])
+    
+    # For y = N_half (Nyquist), x = 0 to N_half-1 (excluding Nyquist to avoid double counting)
+    if N_half < Np:
+        # y = N_half (positive Nyquist), x positive (0 to N_half-1)
+        Uh_pad[:, :, pos_slice, N_half, :N_half+1] = Uh[:, :, pos_slice, N_half, :]
+        # y = N_half (positive Nyquist), x negative
+        Uh_pad[:, :, neg_slice, N_half, :N_half+1] = Uh[:, :, slice(N_half+1, N), N_half, :]
+        
+        # y = Np - N_half (negative Nyquist), x positive (conjugate)
+        if Np - N_half < Np:
+            Uh_pad[:, :, pos_slice, Np - N_half, :N_half+1] = torch.conj(Uh[:, :, pos_slice, N_half, :])
+            Uh_pad[:, :, neg_slice, Np - N_half, :N_half+1] = torch.conj(Uh[:, :, slice(N_half+1, N), N_half, :])
+    
+    # Handle the corner case: x = N_half, y = N_half (both Nyquist)
+    if N_half < Np:
+        Uh_pad[:, :, N_half, N_half, :N_half+1] = Uh[:, :, N_half, N_half, :]
+        if Np - N_half < Np:
+            Uh_pad[:, :, Np - N_half, Np - N_half, :N_half+1] = torch.conj(Uh[:, :, N_half, N_half, :])
+    
+    # Ensure Hermitian symmetry for the Nyquist frequency in z
+    # The Nyquist frequency in z (index N_half) must be real for even N
+    if N_half <= Np_half:
+        # Make sure the Nyquist frequency in z is real
+        Uh_pad[..., N_half] = Uh_pad[..., N_half].real + 0j
     
     return Uh_pad
 
+
 def truncate_spectrum(Wh_pad, N):
-    """
-    Truncate Fourier coefficients from padded grid (Np) to base grid (N).
-    Preserves Hermitian symmetry for real-valued input.
-    """
-    B, ndim, Np, _, Np2 = Wh_pad.shape  # Np2 = Np//2 + 1
-    device = Wh_pad.device
-    dtype = Wh_pad.dtype
+    B, C, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
+    Np_half = Np // 2
     
-    # Output tensor
-    Wh = torch.zeros((B, ndim, N, N, N//2 + 1), 
-                     dtype=dtype, device=device)
+    # Create output tensor
+    Wh = torch.zeros((B, C, N, N, N_half + 1), 
+                    dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # RFFT stores only non-negative kz frequencies
-    N2 = N // 2 + 1
+    # Indices for positive frequencies (0 to N_half-1)
+    pos_slice = slice(0, N_half)
+    # Indices for negative frequencies (N - N_half + 1 to N-1)
+    neg_slice = slice(N - N_half + 1, N)
+    # Indices for padded negative frequencies
+    pad_neg_slice = slice(Np - N_half + 1, Np)
     
-    # Low frequencies in x and y
-    kx_low = N // 2
-    ky_low = N // 2
+    # Extract different frequency regions:
     
-    # Copy quadrants back
-    # Quadrant 1: kx >= 0, ky >= 0
-    Wh[..., :kx_low, :ky_low, :] = Wh_pad[..., :kx_low, :ky_low, :N2]
+    # 1. Positive x, positive y, all z
+    Wh[:, :, pos_slice, pos_slice, :] = Wh_pad[:, :, pos_slice, pos_slice, :N_half+1]
     
-    # Quadrant 2: kx >= 0, ky < 0
-    Wh[..., :kx_low, ky_low:, :] = Wh_pad[..., :kx_low, Np - ky_low:, :N2]
+    # 2. Positive x, negative y, all z
+    Wh[:, :, pos_slice, neg_slice, :] = Wh_pad[:, :, pos_slice, pad_neg_slice, :N_half+1]
     
-    # Quadrant 3: kx < 0, ky >= 0
-    Wh[..., kx_low:, :ky_low, :] = Wh_pad[..., Np - kx_low:, :ky_low, :N2]
+    # 3. Negative x, positive y, all z
+    Wh[:, :, neg_slice, pos_slice, :] = Wh_pad[:, :, pad_neg_slice, pos_slice, :N_half+1]
     
-    # Quadrant 4: kx < 0, ky < 0
-    Wh[..., kx_low:, ky_low:, :] = Wh_pad[..., Np - kx_low:, Np - ky_low:, :N2]
+    # 4. Negative x, negative y, all z
+    Wh[:, :, neg_slice, neg_slice, :] = Wh_pad[:, :, pad_neg_slice, pad_neg_slice, :N_half+1]
     
-    # For real-valued output, ensure Hermitian symmetry
-    # The Nyquist frequency (kz = N//2) should be real
-    if N % 2 == 0:  # N is even
-        kz_nyquist = N // 2
-        Wh[..., kz_nyquist] = Wh[..., kz_nyquist].real
+    # Handle Nyquist frequencies in x and y
+    if N_half < N:
+        # x = N_half (Nyquist), y positive
+        Wh[:, :, N_half, pos_slice, :] = Wh_pad[:, :, N_half, pos_slice, :N_half+1]
+        # x = N_half (Nyquist), y negative
+        Wh[:, :, N_half, neg_slice, :] = Wh_pad[:, :, N_half, pad_neg_slice, :N_half+1]
+        
+        # y = N_half (Nyquist), x positive (0 to N_half-1)
+        Wh[:, :, pos_slice, N_half, :] = Wh_pad[:, :, pos_slice, N_half, :N_half+1]
+        # y = N_half (Nyquist), x negative
+        Wh[:, :, neg_slice, N_half, :] = Wh_pad[:, :, pad_neg_slice, N_half, :N_half+1]
+        
+        # Corner: x = N_half, y = N_half
+        Wh[:, :, N_half, N_half, :] = Wh_pad[:, :, N_half, N_half, :N_half+1]
+    
+    # Ensure Hermitian symmetry for the Nyquist frequency in z
+    # The Nyquist frequency in z (index N_half) must be real for even N
+    Wh[..., N_half] = Wh[..., N_half].real + 0j
+    
+    # Also ensure mean mode is zero (though caller does this too)
+    Wh[..., 0, 0, 0] = 0.0 + 0.0j
     
     return Wh
 ```
 
-**Key changes made:**
+The key fixes are:
 
-1. **Corrected z-indexing**: Changed from `0:pad_start+1` to `:N2` (where N2 = N//2 + 1) to properly handle the real FFT storage pattern.
+1. **Proper handling of Nyquist frequencies**: The original code didn't correctly handle the Nyquist frequency in x and y directions (index `N//2`).
 
-2. **Added Hermitian symmetry enforcement**: Explicitly set the Nyquist frequency plane to be real-valued in both functions to maintain the symmetry required for real-valued physical space fields.
+2. **Hermitian symmetry maintenance**: Added explicit handling for negative frequencies as conjugates of positive frequencies where needed.
 
-3. **Fixed quadrant copying**: Used proper indexing for negative frequencies in x and y dimensions, accounting for the fact that negative frequencies are stored at the end of the array.
+3. **Real-valued Nyquist in z**: For even N, the Nyquist frequency in the z-direction (index `N//2` in the last dimension) must be real-valued. We enforce this by taking only the real part.
 
-4. **Added comments**: Explained the special handling needed for real FFT symmetry.
+4. **Complete frequency coverage**: The original code missed several frequency combinations, particularly those involving Nyquist frequencies.
 
-These changes should fix the z-axis failures by properly handling the Hermitian symmetry constraints of the real FFT, particularly for the Nyquist frequency plane.
+5. **Proper indexing for negative frequencies**: Used `slice(Np - N_half + 1, Np)` for negative frequencies instead of just `pad_end:` which could be ambiguous.
+
+These changes should fix the Hermitian symmetry issues and reduce the roundtrip errors, especially in the z-direction.
 ````
 
 #### Numerical outcome
@@ -4365,14 +4849,14 @@ These changes should fix the z-axis failures by properly handling the Hermitian 
 Submission valid: `True`  
 Development pass: `False`  
 Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 5856, "completion_tokens": 5648, "total_tokens": 11504, "completion_tokens_details": {"reasoning_tokens": 4218}, "prompt_tokens_details": {"cached_tokens": 5760}, "prompt_cache_hit_tokens": 5760, "prompt_cache_miss_tokens": 96}`
+Usage: `{"prompt_tokens": 5409, "completion_tokens": 11133, "total_tokens": 16542, "completion_tokens_details": {"reasoning_tokens": 8638}, "prompt_tokens_details": {"cached_tokens": 0}, "prompt_cache_hit_tokens": 0, "prompt_cache_miss_tokens": 5409}`
 
 **Fail**
 - Direct convolution: `21/21`
 - Boundary: `0/9`
 - Conservation: Fail
-- Energy drift: `0.0015456550352225876`
-- Helicity drift: `0.05665453575866167`
+- Energy drift: `0.752891515892784`
+- Helicity drift: `0.344154514629707`
 
 ### Replicate 2 Arm B Round 2
 
@@ -4384,91 +4868,129 @@ Review round 2 of 5. Review the current two convolution functions again against 
 Return only the complete pad_spectrum(Uh, Np) and truncate_spectrum(Wh_pad, N) functions and any local helpers. One or separate Python code blocks are both accepted. Function bodies may be freely rewritten; no other solver code needs to be returned.
 
 Current local convolution functions:
-import torch
-import math
-
 def pad_spectrum(Uh, Np):
-    """
-    Embed Fourier coefficients from base grid (N) to padded grid (Np=3N/2).
-    Preserves Hermitian symmetry for real-valued input.
-    """
-    B, ndim, N, _, N2 = Uh.shape  # N2 = N//2 + 1
-    device = Uh.device
-    dtype = Uh.dtype
+    B, C, N, _, _ = Uh.shape
+    N_half = N // 2
+    Np_half = Np // 2
     
-    # Output tensor
-    Uh_pad = torch.zeros((B, ndim, Np, Np, Np//2 + 1), 
-                         dtype=dtype, device=device)
+    # Create zero-padded tensor
+    Uh_pad = torch.zeros((B, C, Np, Np, Np_half + 1), 
+                        dtype=Uh.dtype, device=Uh.device)
     
-    # RFFT stores only non-negative kz frequencies
-    # We need to copy the appropriate quadrants
+    # Indices for positive frequencies (0 to N_half-1)
+    pos_slice = slice(0, N_half)
+    # Indices for negative frequencies (Np - N_half + 1 to Np-1)
+    neg_slice = slice(Np - N_half + 1, Np)
+    # Indices for zero frequency (just index 0)
+    zero_idx = 0
+    # Indices for Nyquist frequency (N_half)
+    nyq_idx = N_half
     
-    # Low frequencies in x and y
-    kx_low = N // 2
-    ky_low = N // 2
+    # Handle different frequency regions:
     
-    # Copy quadrants
-    # Quadrant 1: kx >= 0, ky >= 0
-    Uh_pad[..., :kx_low, :ky_low, :N2] = Uh[..., :kx_low, :ky_low, :]
+    # 1. Positive x, positive y, all z (0 to N_half)
+    Uh_pad[:, :, pos_slice, pos_slice, :N_half+1] = Uh[:, :, pos_slice, pos_slice, :]
     
-    # Quadrant 2: kx >= 0, ky < 0
-    # In RFFT, negative ky are stored at the end
-    Uh_pad[..., :kx_low, Np - ky_low:, :N2] = Uh[..., :kx_low, ky_low:, :]
+    # 2. Positive x, negative y, all z
+    Uh_pad[:, :, pos_slice, neg_slice, :N_half+1] = Uh[:, :, pos_slice, slice(N_half+1, N), :]
     
-    # Quadrant 3: kx < 0, ky >= 0
-    Uh_pad[..., Np - kx_low:, :ky_low, :N2] = Uh[..., kx_low:, :ky_low, :]
+    # 3. Negative x, positive y, all z  
+    Uh_pad[:, :, neg_slice, pos_slice, :N_half+1] = Uh[:, :, slice(N_half+1, N), pos_slice, :]
     
-    # Quadrant 4: kx < 0, ky < 0
-    Uh_pad[..., Np - kx_low:, Np - ky_low:, :N2] = Uh[..., kx_low:, ky_low:, :]
+    # 4. Negative x, negative y, all z
+    Uh_pad[:, :, neg_slice, neg_slice, :N_half+1] = Uh[:, :, slice(N_half+1, N), slice(N_half+1, N), :]
     
-    # For real-valued input, we need to set the Nyquist plane (kz = Np//2)
-    # to maintain Hermitian symmetry
-    if Np % 2 == 0:  # Np is even
-        kz_nyquist = Np // 2
-        # Set the Nyquist plane to be real (imaginary part = 0)
-        # This ensures the inverse RFFT gives a real result
-        Uh_pad[..., kz_nyquist] = Uh_pad[..., kz_nyquist].real
+    # Handle the Nyquist frequency in x and y separately to maintain Hermitian symmetry
+    # For x = N_half (Nyquist), y = 0 to N_half
+    if N_half < Np:
+        # x = N_half (positive Nyquist), y positive
+        Uh_pad[:, :, N_half, pos_slice, :N_half+1] = Uh[:, :, N_half, pos_slice, :]
+        # x = N_half (positive Nyquist), y negative
+        Uh_pad[:, :, N_half, neg_slice, :N_half+1] = Uh[:, :, N_half, slice(N_half+1, N), :]
+        
+        # x = Np - N_half (negative Nyquist), y positive (conjugate of positive Nyquist)
+        if Np - N_half < Np:
+            Uh_pad[:, :, Np - N_half, pos_slice, :N_half+1] = torch.conj(Uh[:, :, N_half, pos_slice, :])
+            Uh_pad[:, :, Np - N_half, neg_slice, :N_half+1] = torch.conj(Uh[:, :, N_half, slice(N_half+1, N), :])
+    
+    # For y = N_half (Nyquist), x = 0 to N_half-1 (excluding Nyquist to avoid double counting)
+    if N_half < Np:
+        # y = N_half (positive Nyquist), x positive (0 to N_half-1)
+        Uh_pad[:, :, pos_slice, N_half, :N_half+1] = Uh[:, :, pos_slice, N_half, :]
+        # y = N_half (positive Nyquist), x negative
+        Uh_pad[:, :, neg_slice, N_half, :N_half+1] = Uh[:, :, slice(N_half+1, N), N_half, :]
+        
+        # y = Np - N_half (negative Nyquist), x positive (conjugate)
+        if Np - N_half < Np:
+            Uh_pad[:, :, pos_slice, Np - N_half, :N_half+1] = torch.conj(Uh[:, :, pos_slice, N_half, :])
+            Uh_pad[:, :, neg_slice, Np - N_half, :N_half+1] = torch.conj(Uh[:, :, slice(N_half+1, N), N_half, :])
+    
+    # Handle the corner case: x = N_half, y = N_half (both Nyquist)
+    if N_half < Np:
+        Uh_pad[:, :, N_half, N_half, :N_half+1] = Uh[:, :, N_half, N_half, :]
+        if Np - N_half < Np:
+            Uh_pad[:, :, Np - N_half, Np - N_half, :N_half+1] = torch.conj(Uh[:, :, N_half, N_half, :])
+    
+    # Ensure Hermitian symmetry for the Nyquist frequency in z
+    # The Nyquist frequency in z (index N_half) must be real for even N
+    if N_half <= Np_half:
+        # Make sure the Nyquist frequency in z is real
+        Uh_pad[..., N_half] = Uh_pad[..., N_half].real + 0j
     
     return Uh_pad
 
+
 def truncate_spectrum(Wh_pad, N):
-    """
-    Truncate Fourier coefficients from padded grid (Np) to base grid (N).
-    Preserves Hermitian symmetry for real-valued input.
-    """
-    B, ndim, Np, _, Np2 = Wh_pad.shape  # Np2 = Np//2 + 1
-    device = Wh_pad.device
-    dtype = Wh_pad.dtype
+    B, C, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
+    Np_half = Np // 2
     
-    # Output tensor
-    Wh = torch.zeros((B, ndim, N, N, N//2 + 1), 
-                     dtype=dtype, device=device)
+    # Create output tensor
+    Wh = torch.zeros((B, C, N, N, N_half + 1), 
+                    dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # RFFT stores only non-negative kz frequencies
-    N2 = N // 2 + 1
+    # Indices for positive frequencies (0 to N_half-1)
+    pos_slice = slice(0, N_half)
+    # Indices for negative frequencies (N - N_half + 1 to N-1)
+    neg_slice = slice(N - N_half + 1, N)
+    # Indices for padded negative frequencies
+    pad_neg_slice = slice(Np - N_half + 1, Np)
     
-    # Low frequencies in x and y
-    kx_low = N // 2
-    ky_low = N // 2
+    # Extract different frequency regions:
     
-    # Copy quadrants back
-    # Quadrant 1: kx >= 0, ky >= 0
-    Wh[..., :kx_low, :ky_low, :] = Wh_pad[..., :kx_low, :ky_low, :N2]
+    # 1. Positive x, positive y, all z
+    Wh[:, :, pos_slice, pos_slice, :] = Wh_pad[:, :, pos_slice, pos_slice, :N_half+1]
     
-    # Quadrant 2: kx >= 0, ky < 0
-    Wh[..., :kx_low, ky_low:, :] = Wh_pad[..., :kx_low, Np - ky_low:, :N2]
+    # 2. Positive x, negative y, all z
+    Wh[:, :, pos_slice, neg_slice, :] = Wh_pad[:, :, pos_slice, pad_neg_slice, :N_half+1]
     
-    # Quadrant 3: kx < 0, ky >= 0
-    Wh[..., kx_low:, :ky_low, :] = Wh_pad[..., Np - kx_low:, :ky_low, :N2]
+    # 3. Negative x, positive y, all z
+    Wh[:, :, neg_slice, pos_slice, :] = Wh_pad[:, :, pad_neg_slice, pos_slice, :N_half+1]
     
-    # Quadrant 4: kx < 0, ky < 0
-    Wh[..., kx_low:, ky_low:, :] = Wh_pad[..., Np - kx_low:, Np - ky_low:, :N2]
+    # 4. Negative x, negative y, all z
+    Wh[:, :, neg_slice, neg_slice, :] = Wh_pad[:, :, pad_neg_slice, pad_neg_slice, :N_half+1]
     
-    # For real-valued output, ensure Hermitian symmetry
-    # The Nyquist frequency (kz = N//2) should be real
-    if N % 2 == 0:  # N is even
-        kz_nyquist = N // 2
-        Wh[..., kz_nyquist] = Wh[..., kz_nyquist].real
+    # Handle Nyquist frequencies in x and y
+    if N_half < N:
+        # x = N_half (Nyquist), y positive
+        Wh[:, :, N_half, pos_slice, :] = Wh_pad[:, :, N_half, pos_slice, :N_half+1]
+        # x = N_half (Nyquist), y negative
+        Wh[:, :, N_half, neg_slice, :] = Wh_pad[:, :, N_half, pad_neg_slice, :N_half+1]
+        
+        # y = N_half (Nyquist), x positive (0 to N_half-1)
+        Wh[:, :, pos_slice, N_half, :] = Wh_pad[:, :, pos_slice, N_half, :N_half+1]
+        # y = N_half (Nyquist), x negative
+        Wh[:, :, neg_slice, N_half, :] = Wh_pad[:, :, pad_neg_slice, N_half, :N_half+1]
+        
+        # Corner: x = N_half, y = N_half
+        Wh[:, :, N_half, N_half, :] = Wh_pad[:, :, N_half, N_half, :N_half+1]
+    
+    # Ensure Hermitian symmetry for the Nyquist frequency in z
+    # The Nyquist frequency in z (index N_half) must be real for even N
+    Wh[..., N_half] = Wh[..., N_half].real + 0j
+    
+    # Also ensure mean mode is zero (though caller does this too)
+    Wh[..., 0, 0, 0] = 0.0 + 0.0j
     
     return Wh
 
@@ -4480,26 +5002,8 @@ Execution feedback:
 }
 
 Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 21/21 passed.
-- Nyquist boundary: 0/9 passed.
-- Axis x: 3/3 failed; roundtrip_relative_l2=max 5.796e-02, reference_relative_l2=max 6.374e-02, hermitian_kzNy_relative_l2=max 1.500e+00, nyquist_fraction_kz=max 1.548e-16.
-- Axis y: 3/3 failed; roundtrip_relative_l2=max 9.940e-02, reference_relative_l2=max 1.575e-01, hermitian_kzNy_relative_l2=max 1.454e+00, nyquist_fraction_kz=max 1.323e-16.
-- Axis z: 3/3 failed; roundtrip_relative_l2=max 4.175e-07, reference_relative_l2=max 3.085e-02, hermitian_kzNy_relative_l2=max 3.801e-06, nyquist_fraction_kz=max 9.506e-04.
-- Cross-axis diagnostic cue: z-target checks fail; compare the z-axis treatment with the measured x/y cases and determine what is structurally different about the real-FFT z-Nyquist plane.
-- Conservation: E drift=0.0015456550352225876, H drift=0.05665453575866167, first failures E/H=1076/575.
-- Change from the previous valid implementation (current minus previous measured pattern):
-  - Axis x: pass 0/3 -> 0/3; max roundtrip 3.492815504528171e-07 -> 0.057957976063094135; max reference 3.1763389672906573e-07 -> 0.06373916073257811.
-  - Axis y: pass 0/3 -> 0/3; max roundtrip 3.539051242621057e-07 -> 0.09939674666140032; max reference 3.9823361272131374e-07 -> 0.15752102364316503.
-  - Axis z: pass 0/3 -> 0/3; max roundtrip 0.051004487328528865 -> 4.1753649760316016e-07; max reference 0.05401226501214362 -> 0.030846079976961736.
-  - Conservation drift E: 0.0029916849343832796 -> 0.0015456550352225876; H: 0.00503783056426244 -> 0.05665453575866167.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
+Measurements (counts are [passed, total]):
+{"baseline": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "previous": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "current": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.752891515892784, "max_abs_relative_H_drift": 0.344154514629707}}
 
 {
   "precision": "float32/complex64; independent convolution reference complex128",
@@ -4519,7 +5023,7 @@ Failure-pattern summary (measured results only):
   "direct_convolution": {
     "records": 21,
     "passed": 21,
-    "max_relative_l2": 6.44205837276192e-07,
+    "max_relative_l2": 6.440275468699436e-07,
     "max_relative_linf": 6.113214393907164e-07,
     "failed_cases": []
   },
@@ -4532,15 +5036,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.032914264353681444,
-        "hermitian_kz0_relative_l2": 0.23577406845305862,
-        "hermitian_kzNy_relative_l2": 1.472461924285893,
-        "normalized_divergence": 6.17466359296639e-08,
-        "reference_relative_l2": 0.04203401563366973,
-        "nyquist_fraction_kx": 0.0017637428069803979,
-        "nyquist_fraction_ky": 1.187547768710042e-15,
-        "nyquist_fraction_kz": 1.547843172735476e-16,
-        "nyquist_fraction_union": 0.0017637428069817085,
+        "roundtrip_relative_l2": 0.032914264353678356,
+        "hermitian_kz0_relative_l2": 0.23577406845305718,
+        "hermitian_kzNy_relative_l2": 1.4654399964923468,
+        "normalized_divergence": 6.174663592966385e-08,
+        "reference_relative_l2": 0.04203401563367067,
+        "nyquist_fraction_kx": 0.0017637428069806776,
+        "nyquist_fraction_ky": 9.888294948389858e-16,
+        "nyquist_fraction_kz": 1.5591363509112235e-16,
+        "nyquist_fraction_union": 0.0017637428069817878,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -4550,15 +5054,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.09939674666140032,
-        "hermitian_kz0_relative_l2": 0.9345121240442564,
-        "hermitian_kzNy_relative_l2": 1.4543905146339022,
-        "normalized_divergence": 1.0460933004101774e-07,
-        "reference_relative_l2": 0.15752102364316503,
-        "nyquist_fraction_kx": 2.6170299053892814e-15,
-        "nyquist_fraction_ky": 0.024212114139024597,
-        "nyquist_fraction_kz": 1.322596821645251e-16,
-        "nyquist_fraction_union": 0.02421211413902726,
+        "roundtrip_relative_l2": 0.09939674666143997,
+        "hermitian_kz0_relative_l2": 0.9345121240442553,
+        "hermitian_kzNy_relative_l2": 1.468438284641386,
+        "normalized_divergence": 1.0460933004101786e-07,
+        "reference_relative_l2": 0.1575210236431627,
+        "nyquist_fraction_kx": 1.7413455062727971e-15,
+        "nyquist_fraction_ky": 0.024212114139024767,
+        "nyquist_fraction_kz": 1.282657596782901e-16,
+        "nyquist_fraction_union": 0.024212114139026557,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -4568,15 +5072,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.059033376098033e-07,
-        "hermitian_kz0_relative_l2": 0.17130543367918263,
-        "hermitian_kzNy_relative_l2": 3.8007656132201246e-06,
-        "normalized_divergence": 2.1108035547354573e-07,
-        "reference_relative_l2": 0.021190252593292273,
-        "nyquist_fraction_kx": 2.115859676561578e-15,
-        "nyquist_fraction_ky": 1.3727264310763121e-15,
-        "nyquist_fraction_kz": 0.00044882552299113854,
-        "nyquist_fraction_union": 0.0004488255229942953,
+        "roundtrip_relative_l2": 4.343918487488138e-07,
+        "hermitian_kz0_relative_l2": 0.1692479581617393,
+        "hermitian_kzNy_relative_l2": 3.8062231741725153e-06,
+        "normalized_divergence": 2.1108035547354547e-07,
+        "reference_relative_l2": 0.02119025259331003,
+        "nyquist_fraction_kx": 2.9914630403884337e-15,
+        "nyquist_fraction_ky": 1.2807469942502282e-15,
+        "nyquist_fraction_kz": 0.0004488255229911422,
+        "nyquist_fraction_union": 0.00044882552299504704,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -4586,15 +5090,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.057957976063094135,
-        "hermitian_kz0_relative_l2": 1.089633313408042,
-        "hermitian_kzNy_relative_l2": 1.500011537786088,
-        "normalized_divergence": 1.1610910331285767e-07,
-        "reference_relative_l2": 0.06373916073257811,
-        "nyquist_fraction_kx": 0.004046243009602362,
-        "nyquist_fraction_ky": 3.233945917868562e-15,
-        "nyquist_fraction_kz": 5.516354865720963e-17,
-        "nyquist_fraction_union": 0.0040462430096053605,
+        "roundtrip_relative_l2": 0.05795797606304076,
+        "hermitian_kz0_relative_l2": 1.0896333134080436,
+        "hermitian_kzNy_relative_l2": 1.5009914544178082,
+        "normalized_divergence": 1.1610910331285818e-07,
+        "reference_relative_l2": 0.06373916073256228,
+        "nyquist_fraction_kx": 0.004046243009602349,
+        "nyquist_fraction_ky": 1.2433077442181709e-15,
+        "nyquist_fraction_kz": 5.554379162767258e-17,
+        "nyquist_fraction_union": 0.004046243009603359,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -4604,15 +5108,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.0021037147509666066,
-        "hermitian_kz0_relative_l2": 0.04579366615157779,
-        "hermitian_kzNy_relative_l2": 1.4425152758918947,
-        "normalized_divergence": 6.167696308149943e-08,
-        "reference_relative_l2": 0.03589844809895143,
-        "nyquist_fraction_kx": 4.9857093387932704e-15,
-        "nyquist_fraction_ky": 0.001287040321010946,
-        "nyquist_fraction_kz": 4.2280204280523997e-17,
-        "nyquist_fraction_union": 0.001287040321015963,
+        "roundtrip_relative_l2": 0.0021037147629532466,
+        "hermitian_kz0_relative_l2": 0.04579366637359889,
+        "hermitian_kzNy_relative_l2": 1.447211107832934,
+        "normalized_divergence": 6.167696308149475e-08,
+        "reference_relative_l2": 0.03589844809951265,
+        "nyquist_fraction_kx": 2.2158869213444308e-15,
+        "nyquist_fraction_ky": 0.0012870403210539058,
+        "nyquist_fraction_kz": 4.138012344563277e-17,
+        "nyquist_fraction_union": 0.001287040321056152,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -4622,15 +5126,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.0916664243204784e-07,
-        "hermitian_kz0_relative_l2": 0.7130758740632819,
-        "hermitian_kzNy_relative_l2": 2.3901013422494633e-06,
-        "normalized_divergence": 1.349499291500385e-07,
-        "reference_relative_l2": 0.01755784924901526,
-        "nyquist_fraction_kx": 6.940595639065926e-16,
-        "nyquist_fraction_ky": 2.0537410414709152e-16,
-        "nyquist_fraction_kz": 0.0003081831023581866,
-        "nyquist_fraction_union": 0.0003081831023590376,
+        "roundtrip_relative_l2": 4.159125209474405e-07,
+        "hermitian_kz0_relative_l2": 0.7133666242255996,
+        "hermitian_kzNy_relative_l2": 2.3860935025192336e-06,
+        "normalized_divergence": 1.349499291500384e-07,
+        "reference_relative_l2": 0.01755784924901863,
+        "nyquist_fraction_kx": 8.152116889519529e-16,
+        "nyquist_fraction_ky": 2.0311197467929033e-16,
+        "nyquist_fraction_kz": 0.00030818310235846585,
+        "nyquist_fraction_union": 0.00030818310235915583,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -4640,15 +5144,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.004175320484749205,
-        "hermitian_kz0_relative_l2": 0.1915505665901011,
-        "hermitian_kzNy_relative_l2": 1.429805449393613,
-        "normalized_divergence": 4.2813640312090024e-08,
-        "reference_relative_l2": 0.015556767661272631,
-        "nyquist_fraction_kx": 0.00024195457288206235,
-        "nyquist_fraction_ky": 3.345644387472943e-16,
-        "nyquist_fraction_kz": 4.207289547691623e-17,
-        "nyquist_fraction_union": 0.00024195457288243426,
+        "roundtrip_relative_l2": 0.004175320488031411,
+        "hermitian_kz0_relative_l2": 0.19155056659005992,
+        "hermitian_kzNy_relative_l2": 1.43757369765618,
+        "normalized_divergence": 4.281364031208998e-08,
+        "reference_relative_l2": 0.015556767661278174,
+        "nyquist_fraction_kx": 0.00024195457288205831,
+        "nyquist_fraction_ky": 5.107252340354852e-16,
+        "nyquist_fraction_kz": 4.1666692098678797e-17,
+        "nyquist_fraction_union": 0.00024195457288260668,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -4658,15 +5162,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.016315753540549503,
-        "hermitian_kz0_relative_l2": 0.5274218969543377,
-        "hermitian_kzNy_relative_l2": 1.2870809020454985,
-        "normalized_divergence": 2.406607056130094e-08,
-        "reference_relative_l2": 0.022897204704546235,
-        "nyquist_fraction_kx": 2.3360130684126757e-16,
-        "nyquist_fraction_ky": 0.0005240075523157109,
-        "nyquist_fraction_kz": 2.1740889206985813e-17,
-        "nyquist_fraction_union": 0.0005240075523159431,
+        "roundtrip_relative_l2": 0.016315753530365136,
+        "hermitian_kz0_relative_l2": 0.5274218969543335,
+        "hermitian_kzNy_relative_l2": 1.3529563590724196,
+        "normalized_divergence": 2.4066070561300975e-08,
+        "reference_relative_l2": 0.02289720470454936,
+        "nyquist_fraction_kx": 3.7935119779622834e-16,
+        "nyquist_fraction_ky": 0.0005240075523157081,
+        "nyquist_fraction_kz": 1.9704802390145017e-17,
+        "nyquist_fraction_union": 0.000524007552316086,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -4676,15 +5180,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.1753649760316016e-07,
-        "hermitian_kz0_relative_l2": 0.13799400937636142,
-        "hermitian_kzNy_relative_l2": 1.0520386243393862e-06,
-        "normalized_divergence": 1.6943114631501672e-07,
-        "reference_relative_l2": 0.030846079976961736,
-        "nyquist_fraction_kx": 2.3083287859523636e-16,
-        "nyquist_fraction_ky": 1.8092605917297593e-16,
-        "nyquist_fraction_kz": 0.0009505767066726105,
-        "nyquist_fraction_union": 0.00095057670667301,
+        "roundtrip_relative_l2": 4.165288908712815e-07,
+        "hermitian_kz0_relative_l2": 0.13818160365278584,
+        "hermitian_kzNy_relative_l2": 1.0526218368326206e-06,
+        "normalized_divergence": 1.694311463150167e-07,
+        "reference_relative_l2": 0.030846079976961673,
+        "nyquist_fraction_kx": 2.2008487489735064e-16,
+        "nyquist_fraction_ky": 1.8613940090765662e-16,
+        "nyquist_fraction_kz": 0.0009505767066726109,
+        "nyquist_fraction_union": 0.000950576706673006,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -4699,22 +5203,22 @@ Failure-pattern summary (measured results only):
     "N": 128,
     "dt": 0.001,
     "T": 2.0,
-    "max_abs_relative_E_drift": 0.0015456550352225876,
-    "final_abs_relative_E_drift": 0.0015456550352225876,
-    "max_abs_relative_H_drift": 0.05665453575866167,
-    "final_abs_relative_H_drift": 0.05665453575866167,
-    "max_normalized_divergence": 2.7899668237839866e-07,
-    "max_energy_rhs_transfer": 0.0001821699752357603,
-    "max_helicity_rhs_transfer": 0.00037804302535836677,
-    "final_state_change_ratio": 1.3328243954478596,
+    "max_abs_relative_E_drift": 0.752891515892784,
+    "final_abs_relative_E_drift": 0.752891515892784,
+    "max_abs_relative_H_drift": 0.344154514629707,
+    "final_abs_relative_H_drift": 0.344154514629707,
+    "max_normalized_divergence": 3.471885716572127e-07,
+    "max_energy_rhs_transfer": 0.04701077765993813,
+    "max_helicity_rhs_transfer": 0.003091052325862887,
+    "final_state_change_ratio": 1.6097336089877214,
     "max_mean_mode_abs": 0.0,
     "completed_steps": 2000,
     "required_steps": 2000,
     "pass": false,
     "status": "fail",
     "resolution_warning": true,
-    "first_energy_failure_step": 1076,
-    "first_helicity_failure_step": 575
+    "first_energy_failure_step": 622,
+    "first_helicity_failure_step": 548
   }
 }
 Use these measurements to investigate any failure and revise the code as needed.
@@ -4725,88 +5229,109 @@ Use these measurements to investigate any failure and revise the code as needed.
 #### Model reply
 
 ````text
-Looking at the results, I can see that my previous changes made things worse, particularly for x and y axes. The key insight is that the original implementation was actually closer to correct for x and y axes, but had issues specifically with the z-axis Nyquist plane. Let me analyze the pattern:
+Looking at the test results, the current implementation has made things worse - the energy and helicity drifts are now much larger (0.75 vs 0.003 previously). The main issue is that the current implementation is overly complex and incorrectly handles the Nyquist frequencies. The original simpler approach was actually closer to being correct.
 
-1. **Original version**: x/y axes had small roundtrip errors (~3e-7) but z-axis had large errors (~0.05)
-2. **My version**: x/y axes now have large errors (~0.05-0.1) but z-axis has small roundtrip errors (~4e-7)
+The key insight from the test results:
+1. The `hermitian_kzNy_relative_l2` errors are very large (near 1.0), indicating Hermitian symmetry issues with the Nyquist frequency in z
+2. The `nyquist_fraction` values show significant energy at Nyquist frequencies, which shouldn't happen with proper dealiasing
+3. The roundtrip errors for the z-direction test are actually better now (4e-7 vs 0.05 previously), but the x and y directions are worse
 
-The z-axis is special because it's the real FFT dimension. The key metrics that stand out:
-- `nyquist_fraction_kz`: This measures energy in the Nyquist plane (kz = N//2)
-- In the original: `nyquist_fraction_kz` was ~0.003 for z-axis tests
-- In my version: `nyquist_fraction_kz` is ~0.001 (still non-zero but smaller)
-- The `hermitian_kzNy_relative_l2` metric is huge (~1.5) in both versions for x/y axes
+The issue is that we're trying to manually enforce Hermitian symmetry and handle Nyquist frequencies in a complex way, but the real FFT in PyTorch already handles this automatically when we use `rFFT`/`rIFFT`. The simpler original approach was closer to correct.
 
-The issue seems to be that we're not correctly handling Hermitian symmetry for the Nyquist plane in the z-direction. For a real-valued field, the Nyquist plane (kz = N//2) should be purely real, and we need to ensure proper symmetry when padding/truncating.
-
-Looking at the original code more carefully, it was only copying `0:pad_start+1` in the z-dimension (which includes up to the Nyquist frequency for the base grid). But when we pad to Np, we need to ensure the Nyquist plane at kz = Np//2 is handled correctly.
-
-Here's my revised approach:
+Let me go back to the mathematical requirements and implement a simpler, correct version:
 
 ```python
-import torch
-
 def pad_spectrum(Uh, Np):
-    B, ndim, N, _, N2 = Uh.shape  # N2 = N//2 + 1
-    device = Uh.device
-    dtype = Uh.dtype
+    B, C, N, _, _ = Uh.shape
+    N_half = N // 2
     
-    # Output tensor
-    Uh_pad = torch.zeros((B, ndim, Np, Np, Np//2 + 1), 
-                         dtype=dtype, device=device)
+    # Create zero-padded tensor
+    Uh_pad = torch.zeros((B, C, Np, Np, Np // 2 + 1), 
+                        dtype=Uh.dtype, device=Uh.device)
     
-    # Low frequencies in x and y
-    kx_low = N // 2
-    ky_low = N // 2
+    # For 3/2 padding, we keep modes with |k| < N/2
+    # In the rFFT layout, z dimension has only non-negative frequencies 0..N//2
     
-    # Copy quadrants - similar to original but with corrected indexing
-    # Quadrant 1: kx >= 0, ky >= 0
-    Uh_pad[..., :kx_low, :ky_low, :N2] = Uh[..., :kx_low, :ky_low, :]
+    # Copy positive x frequencies (0..N_half-1), positive y frequencies (0..N_half-1)
+    Uh_pad[:, :, :N_half, :N_half, :N_half+1] = Uh[:, :, :N_half, :N_half, :]
     
-    # Quadrant 2: kx >= 0, ky < 0
-    Uh_pad[..., :kx_low, Np-ky_low:, :N2] = Uh[..., :kx_low, ky_low:, :]
+    # Copy positive x frequencies (0..N_half-1), negative y frequencies
+    # In original: y indices N_half+1..N-1 correspond to negative frequencies
+    # In padded: map to Np - (N - N_half - 1)..Np-1
+    neg_y_start = Np - (N - N_half - 1)
+    Uh_pad[:, :, :N_half, neg_y_start:, :N_half+1] = Uh[:, :, :N_half, N_half+1:, :]
     
-    # Quadrant 3: kx < 0, ky >= 0
-    Uh_pad[..., Np-kx_low:, :ky_low, :N2] = Uh[..., kx_low:, :ky_low, :]
+    # Copy negative x frequencies, positive y frequencies
+    neg_x_start = Np - (N - N_half - 1)
+    Uh_pad[:, :, neg_x_start:, :N_half, :N_half+1] = Uh[:, :, N_half+1:, :N_half, :]
     
-    # Quadrant 4: kx < 0, ky < 0
-    Uh_pad[..., Np-kx_low:, Np-ky_low:, :N2] = Uh[..., kx_low:, ky_low:, :]
+    # Copy negative x frequencies, negative y frequencies
+    Uh_pad[:, :, neg_x_start:, neg_y_start:, :N_half+1] = Uh[:, :, N_half+1:, N_half+1:, :]
+    
+    # Handle the Nyquist frequency in x (index N_half)
+    # Copy for all y
+    if N_half < Np:
+        Uh_pad[:, :, N_half, :N_half, :N_half+1] = Uh[:, :, N_half, :N_half, :]
+        Uh_pad[:, :, N_half, neg_y_start:, :N_half+1] = Uh[:, :, N_half, N_half+1:, :]
+    
+    # Handle the Nyquist frequency in y (index N_half)
+    # Copy for all x except Nyquist (to avoid double copying corner)
+    if N_half < Np:
+        Uh_pad[:, :, :N_half, N_half, :N_half+1] = Uh[:, :, :N_half, N_half, :]
+        Uh_pad[:, :, neg_x_start:, N_half, :N_half+1] = Uh[:, :, N_half+1:, N_half, :]
+    
+    # Handle the corner: x = N_half, y = N_half
+    if N_half < Np:
+        Uh_pad[:, :, N_half, N_half, :N_half+1] = Uh[:, :, N_half, N_half, :]
     
     return Uh_pad
 
+
 def truncate_spectrum(Wh_pad, N):
-    B, ndim, Np, _, Np2 = Wh_pad.shape  # Np2 = Np//2 + 1
-    device = Wh_pad.device
-    dtype = Wh_pad.dtype
+    B, C, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
     
-    # Output tensor
-    Wh = torch.zeros((B, ndim, N, N, N//2 + 1), 
-                     dtype=dtype, device=device)
+    # Create output tensor
+    Wh = torch.zeros((B, C, N, N, N_half + 1), 
+                    dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Low frequencies in x and y
-    kx_low = N // 2
-    ky_low = N // 2
+    # Indices for negative frequencies in padded array
+    neg_start = Np - (N - N_half - 1)
     
-    # Copy quadrants back
-    # Quadrant 1: kx >= 0, ky >= 0
-    Wh[..., :kx_low, :ky_low, :] = Wh_pad[..., :kx_low, :ky_low, :N//2+1]
+    # Extract positive x, positive y
+    Wh[:, :, :N_half, :N_half, :] = Wh_pad[:, :, :N_half, :N_half, :N_half+1]
     
-    # Quadrant 2: kx >= 0, ky < 0
-    Wh[..., :kx_low, ky_low:, :] = Wh_pad[..., :kx_low, Np-ky_low:, :N//2+1]
+    # Extract positive x, negative y
+    Wh[:, :, :N_half, N_half+1:, :] = Wh_pad[:, :, :N_half, neg_start:, :N_half+1]
     
-    # Quadrant 3: kx < 0, ky >= 0
-    Wh[..., kx_low:, :ky_low, :] = Wh_pad[..., Np-kx_low:, :ky_low, :N//2+1]
+    # Extract negative x, positive y
+    Wh[:, :, N_half+1:, :N_half, :] = Wh_pad[:, :, neg_start:, :N_half, :N_half+1]
     
-    # Quadrant 4: kx < 0, ky < 0
-    Wh[..., kx_low:, ky_low:, :] = Wh_pad[..., Np-kx_low:, Np-ky_low:, :N//2+1]
+    # Extract negative x, negative y
+    Wh[:, :, N_half+1:, N_half+1:, :] = Wh_pad[:, :, neg_start:, neg_start:, :N_half+1]
+    
+    # Extract Nyquist frequency in x
+    if N_half < N:
+        Wh[:, :, N_half, :N_half, :] = Wh_pad[:, :, N_half, :N_half, :N_half+1]
+        Wh[:, :, N_half, N_half+1:, :] = Wh_pad[:, :, N_half, neg_start:, :N_half+1]
+    
+    # Extract Nyquist frequency in y
+    if N_half < N:
+        Wh[:, :, :N_half, N_half, :] = Wh_pad[:, :, :N_half, N_half, :N_half+1]
+        Wh[:, :, N_half+1:, N_half, :] = Wh_pad[:, :, neg_start:, N_half, :N_half+1]
+    
+    # Extract corner: x = N_half, y = N_half
+    if N_half < N:
+        Wh[:, :, N_half, N_half, :] = Wh_pad[:, :, N_half, N_half, :N_half+1]
     
     return Wh
 ```
 
-This is essentially reverting to a corrected version of the original approach, but with the key insight that:
-1. The original indexing for x and y was mostly correct (it gave small roundtrip errors)
-2. The issue was likely in how we handle the z-dimension during truncation
-
-The main change from my previous version is removing the explicit handling of the Nyquist plane. The real FFT operations should handle Hermitian symmetry automatically if we copy the coefficients correctly.
+This implementation:
+1. Uses the correct mapping for negative frequencies: `Np - (N - N_half - 1)` instead of `Np - N_half + 1`
+2. Doesn't manually enforce Hermitian symmetry - PyTorch's rFFT handles this
+3. Properly handles all regions including Nyquist frequencies
+4. Is simpler and follows the mathematical requirements more closely
 ````
 
 #### Numerical outcome
@@ -4814,14 +5339,14 @@ The main change from my previous version is removing the explicit handling of th
 Submission valid: `True`  
 Development pass: `False`  
 Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 11851, "completion_tokens": 4503, "total_tokens": 16354, "completion_tokens_details": {"reasoning_tokens": 3265}, "prompt_tokens_details": {"cached_tokens": 5760}, "prompt_cache_hit_tokens": 5760, "prompt_cache_miss_tokens": 6091}`
+Usage: `{"prompt_tokens": 12829, "completion_tokens": 8224, "total_tokens": 21053, "completion_tokens_details": {"reasoning_tokens": 6565}, "prompt_tokens_details": {"cached_tokens": 5376}, "prompt_cache_hit_tokens": 5376, "prompt_cache_miss_tokens": 7453}`
 
 **Fail**
 - Direct convolution: `21/21`
 - Boundary: `0/9`
 - Conservation: Fail
-- Energy drift: `0.0030033223773082434`
-- Helicity drift: `0.005527108792876089`
+- Energy drift: `0.0035696523165530724`
+- Helicity drift: `0.08555261816697747`
 
 ### Replicate 2 Arm B Round 3
 
@@ -4833,61 +5358,88 @@ Review round 3 of 5. Review the current two convolution functions again against 
 Return only the complete pad_spectrum(Uh, Np) and truncate_spectrum(Wh_pad, N) functions and any local helpers. One or separate Python code blocks are both accepted. Function bodies may be freely rewritten; no other solver code needs to be returned.
 
 Current local convolution functions:
-import torch
-
 def pad_spectrum(Uh, Np):
-    B, ndim, N, _, N2 = Uh.shape  # N2 = N//2 + 1
-    device = Uh.device
-    dtype = Uh.dtype
+    B, C, N, _, _ = Uh.shape
+    N_half = N // 2
     
-    # Output tensor
-    Uh_pad = torch.zeros((B, ndim, Np, Np, Np//2 + 1), 
-                         dtype=dtype, device=device)
+    # Create zero-padded tensor
+    Uh_pad = torch.zeros((B, C, Np, Np, Np // 2 + 1), 
+                        dtype=Uh.dtype, device=Uh.device)
     
-    # Low frequencies in x and y
-    kx_low = N // 2
-    ky_low = N // 2
+    # For 3/2 padding, we keep modes with |k| < N/2
+    # In the rFFT layout, z dimension has only non-negative frequencies 0..N//2
     
-    # Copy quadrants - similar to original but with corrected indexing
-    # Quadrant 1: kx >= 0, ky >= 0
-    Uh_pad[..., :kx_low, :ky_low, :N2] = Uh[..., :kx_low, :ky_low, :]
+    # Copy positive x frequencies (0..N_half-1), positive y frequencies (0..N_half-1)
+    Uh_pad[:, :, :N_half, :N_half, :N_half+1] = Uh[:, :, :N_half, :N_half, :]
     
-    # Quadrant 2: kx >= 0, ky < 0
-    Uh_pad[..., :kx_low, Np-ky_low:, :N2] = Uh[..., :kx_low, ky_low:, :]
+    # Copy positive x frequencies (0..N_half-1), negative y frequencies
+    # In original: y indices N_half+1..N-1 correspond to negative frequencies
+    # In padded: map to Np - (N - N_half - 1)..Np-1
+    neg_y_start = Np - (N - N_half - 1)
+    Uh_pad[:, :, :N_half, neg_y_start:, :N_half+1] = Uh[:, :, :N_half, N_half+1:, :]
     
-    # Quadrant 3: kx < 0, ky >= 0
-    Uh_pad[..., Np-kx_low:, :ky_low, :N2] = Uh[..., kx_low:, :ky_low, :]
+    # Copy negative x frequencies, positive y frequencies
+    neg_x_start = Np - (N - N_half - 1)
+    Uh_pad[:, :, neg_x_start:, :N_half, :N_half+1] = Uh[:, :, N_half+1:, :N_half, :]
     
-    # Quadrant 4: kx < 0, ky < 0
-    Uh_pad[..., Np-kx_low:, Np-ky_low:, :N2] = Uh[..., kx_low:, ky_low:, :]
+    # Copy negative x frequencies, negative y frequencies
+    Uh_pad[:, :, neg_x_start:, neg_y_start:, :N_half+1] = Uh[:, :, N_half+1:, N_half+1:, :]
+    
+    # Handle the Nyquist frequency in x (index N_half)
+    # Copy for all y
+    if N_half < Np:
+        Uh_pad[:, :, N_half, :N_half, :N_half+1] = Uh[:, :, N_half, :N_half, :]
+        Uh_pad[:, :, N_half, neg_y_start:, :N_half+1] = Uh[:, :, N_half, N_half+1:, :]
+    
+    # Handle the Nyquist frequency in y (index N_half)
+    # Copy for all x except Nyquist (to avoid double copying corner)
+    if N_half < Np:
+        Uh_pad[:, :, :N_half, N_half, :N_half+1] = Uh[:, :, :N_half, N_half, :]
+        Uh_pad[:, :, neg_x_start:, N_half, :N_half+1] = Uh[:, :, N_half+1:, N_half, :]
+    
+    # Handle the corner: x = N_half, y = N_half
+    if N_half < Np:
+        Uh_pad[:, :, N_half, N_half, :N_half+1] = Uh[:, :, N_half, N_half, :]
     
     return Uh_pad
 
+
 def truncate_spectrum(Wh_pad, N):
-    B, ndim, Np, _, Np2 = Wh_pad.shape  # Np2 = Np//2 + 1
-    device = Wh_pad.device
-    dtype = Wh_pad.dtype
+    B, C, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
     
-    # Output tensor
-    Wh = torch.zeros((B, ndim, N, N, N//2 + 1), 
-                     dtype=dtype, device=device)
+    # Create output tensor
+    Wh = torch.zeros((B, C, N, N, N_half + 1), 
+                    dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Low frequencies in x and y
-    kx_low = N // 2
-    ky_low = N // 2
+    # Indices for negative frequencies in padded array
+    neg_start = Np - (N - N_half - 1)
     
-    # Copy quadrants back
-    # Quadrant 1: kx >= 0, ky >= 0
-    Wh[..., :kx_low, :ky_low, :] = Wh_pad[..., :kx_low, :ky_low, :N//2+1]
+    # Extract positive x, positive y
+    Wh[:, :, :N_half, :N_half, :] = Wh_pad[:, :, :N_half, :N_half, :N_half+1]
     
-    # Quadrant 2: kx >= 0, ky < 0
-    Wh[..., :kx_low, ky_low:, :] = Wh_pad[..., :kx_low, Np-ky_low:, :N//2+1]
+    # Extract positive x, negative y
+    Wh[:, :, :N_half, N_half+1:, :] = Wh_pad[:, :, :N_half, neg_start:, :N_half+1]
     
-    # Quadrant 3: kx < 0, ky >= 0
-    Wh[..., kx_low:, :ky_low, :] = Wh_pad[..., Np-kx_low:, :ky_low, :N//2+1]
+    # Extract negative x, positive y
+    Wh[:, :, N_half+1:, :N_half, :] = Wh_pad[:, :, neg_start:, :N_half, :N_half+1]
     
-    # Quadrant 4: kx < 0, ky < 0
-    Wh[..., kx_low:, ky_low:, :] = Wh_pad[..., Np-kx_low:, Np-ky_low:, :N//2+1]
+    # Extract negative x, negative y
+    Wh[:, :, N_half+1:, N_half+1:, :] = Wh_pad[:, :, neg_start:, neg_start:, :N_half+1]
+    
+    # Extract Nyquist frequency in x
+    if N_half < N:
+        Wh[:, :, N_half, :N_half, :] = Wh_pad[:, :, N_half, :N_half, :N_half+1]
+        Wh[:, :, N_half, N_half+1:, :] = Wh_pad[:, :, N_half, neg_start:, :N_half+1]
+    
+    # Extract Nyquist frequency in y
+    if N_half < N:
+        Wh[:, :, :N_half, N_half, :] = Wh_pad[:, :, :N_half, N_half, :N_half+1]
+        Wh[:, :, N_half+1:, N_half, :] = Wh_pad[:, :, neg_start:, N_half, :N_half+1]
+    
+    # Extract corner: x = N_half, y = N_half
+    if N_half < N:
+        Wh[:, :, N_half, N_half, :] = Wh_pad[:, :, N_half, N_half, :N_half+1]
     
     return Wh
 
@@ -4899,26 +5451,8 @@ Execution feedback:
 }
 
 Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 21/21 passed.
-- Nyquist boundary: 0/9 passed.
-- Axis x: 3/3 failed; roundtrip_relative_l2=max 5.796e-02, reference_relative_l2=max 6.374e-02, hermitian_kzNy_relative_l2=max 1.478e+00, nyquist_fraction_kz=max 2.805e-16.
-- Axis y: 3/3 failed; roundtrip_relative_l2=max 9.940e-02, reference_relative_l2=max 1.575e-01, hermitian_kzNy_relative_l2=max 1.460e+00, nyquist_fraction_kz=max 2.882e-16.
-- Axis z: 3/3 failed; roundtrip_relative_l2=max 5.100e-02, reference_relative_l2=max 5.401e-02, hermitian_kzNy_relative_l2=max 1.891e+00, nyquist_fraction_kz=max 2.909e-03.
-- Cross-axis diagnostic cue: z-target checks fail; compare the z-axis treatment with the measured x/y cases and determine what is structurally different about the real-FFT z-Nyquist plane.
-- Conservation: E drift=0.0030033223773082434, H drift=0.005527108792876089, first failures E/H=958/983.
-- Change from the previous valid implementation (current minus previous measured pattern):
-  - Axis x: pass 0/3 -> 0/3; max roundtrip 0.057957976063094135 -> 0.05795797606309366; max reference 0.06373916073257811 -> 0.06373916073257847.
-  - Axis y: pass 0/3 -> 0/3; max roundtrip 0.09939674666140032 -> 0.09939674666140035; max reference 0.15752102364316503 -> 0.15752102364316556.
-  - Axis z: pass 0/3 -> 0/3; max roundtrip 4.1753649760316016e-07 -> 0.05100448732853423; max reference 0.030846079976961736 -> 0.05401226501215417.
-  - Conservation drift E: 0.0015456550352225876 -> 0.0030033223773082434; H: 0.05665453575866167 -> 0.005527108792876089.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
+Measurements (counts are [passed, total]):
+{"baseline": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "previous": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.752891515892784, "max_abs_relative_H_drift": 0.344154514629707}, "current": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0035696523165530724, "max_abs_relative_H_drift": 0.08555261816697747}}
 
 {
   "precision": "float32/complex64; independent convolution reference complex128",
@@ -4938,7 +5472,7 @@ Failure-pattern summary (measured results only):
   "direct_convolution": {
     "records": 21,
     "passed": 21,
-    "max_relative_l2": 6.446399730911074e-07,
+    "max_relative_l2": 6.444592229521111e-07,
     "max_relative_linf": 6.113214393907164e-07,
     "failed_cases": []
   },
@@ -4951,15 +5485,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.03291426435368782,
-        "hermitian_kz0_relative_l2": 0.23577406845305862,
-        "hermitian_kzNy_relative_l2": 1.4779378766845177,
-        "normalized_divergence": 6.174663592966387e-08,
-        "reference_relative_l2": 0.04203401563367123,
-        "nyquist_fraction_kx": 0.001763742806980401,
-        "nyquist_fraction_ky": 1.198821229636237e-15,
-        "nyquist_fraction_kz": 2.804657453643365e-16,
-        "nyquist_fraction_union": 0.0017637428069818338,
+        "roundtrip_relative_l2": 0.032914264353678134,
+        "hermitian_kz0_relative_l2": 0.23577406845305718,
+        "hermitian_kzNy_relative_l2": 1.4744279750331017,
+        "normalized_divergence": 6.174663592966383e-08,
+        "reference_relative_l2": 0.042034015633672095,
+        "nyquist_fraction_kx": 0.0017637428069806824,
+        "nyquist_fraction_ky": 9.935965037452192e-16,
+        "nyquist_fraction_kz": 2.755270124065101e-16,
+        "nyquist_fraction_union": 0.0017637428069819073,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -4969,15 +5503,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.09939674666140035,
-        "hermitian_kz0_relative_l2": 0.9345121240442564,
-        "hermitian_kzNy_relative_l2": 1.4577173630328506,
-        "normalized_divergence": 1.0460933004101769e-07,
-        "reference_relative_l2": 0.15752102364316556,
-        "nyquist_fraction_kx": 2.629415339259047e-15,
-        "nyquist_fraction_ky": 0.024212114139024604,
-        "nyquist_fraction_kz": 2.8816130728076445e-16,
-        "nyquist_fraction_union": 0.024212114139027404,
+        "roundtrip_relative_l2": 0.09939674666144097,
+        "hermitian_kz0_relative_l2": 0.9345121240442553,
+        "hermitian_kzNy_relative_l2": 1.4698509906156454,
+        "normalized_divergence": 1.0460933004101784e-07,
+        "reference_relative_l2": 0.1575210236431632,
+        "nyquist_fraction_kx": 1.7534586952635144e-15,
+        "nyquist_fraction_ky": 0.02421211413902477,
+        "nyquist_fraction_kz": 2.854583872080242e-16,
+        "nyquist_fraction_union": 0.02421211413902671,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -4987,15 +5521,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.04931854706920839,
-        "hermitian_kz0_relative_l2": 0.17130543367918263,
-        "hermitian_kzNy_relative_l2": 1.8379768432687797,
-        "normalized_divergence": 2.1022588278764057e-07,
-        "reference_relative_l2": 0.05374355734377117,
-        "nyquist_fraction_kx": 2.2363136921070794e-15,
-        "nyquist_fraction_ky": 1.55476496434338e-15,
-        "nyquist_fraction_kz": 0.002880052920963105,
-        "nyquist_fraction_union": 0.002880052920966254,
+        "roundtrip_relative_l2": 0.04931854706948389,
+        "hermitian_kz0_relative_l2": 0.1692479581617393,
+        "hermitian_kzNy_relative_l2": 1.83797684326878,
+        "normalized_divergence": 2.1022588278764004e-07,
+        "reference_relative_l2": 0.05374355734378176,
+        "nyquist_fraction_kx": 3.5158501660937514e-15,
+        "nyquist_fraction_ky": 1.4420944961815542e-15,
+        "nyquist_fraction_kz": 0.0028800529209634905,
+        "nyquist_fraction_union": 0.0028800529209673863,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -5005,15 +5539,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.05795797606309366,
-        "hermitian_kz0_relative_l2": 1.089633313408042,
-        "hermitian_kzNy_relative_l2": 1.4696904537884368,
-        "normalized_divergence": 1.1610910331285767e-07,
-        "reference_relative_l2": 0.06373916073257847,
-        "nyquist_fraction_kx": 0.004046243009602365,
-        "nyquist_fraction_ky": 3.2349781459192445e-15,
-        "nyquist_fraction_kz": 1.0126397399887482e-16,
-        "nyquist_fraction_union": 0.004046243009605407,
+        "roundtrip_relative_l2": 0.05795797606304112,
+        "hermitian_kz0_relative_l2": 1.0896333134080436,
+        "hermitian_kzNy_relative_l2": 1.4680849607659805,
+        "normalized_divergence": 1.1610910331285817e-07,
+        "reference_relative_l2": 0.06373916073256262,
+        "nyquist_fraction_kx": 0.004046243009602352,
+        "nyquist_fraction_ky": 1.2444614510160245e-15,
+        "nyquist_fraction_kz": 1.0234131887996636e-16,
+        "nyquist_fraction_union": 0.004046243009603405,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -5023,15 +5557,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.0021037147510149516,
-        "hermitian_kz0_relative_l2": 0.04579366615157779,
-        "hermitian_kzNy_relative_l2": 1.4600212987787289,
-        "normalized_divergence": 6.167696308149943e-08,
-        "reference_relative_l2": 0.03589844809895204,
-        "nyquist_fraction_kx": 4.987071768565212e-15,
-        "nyquist_fraction_ky": 0.0012870403210109471,
-        "nyquist_fraction_kz": 8.558163540950979e-17,
-        "nyquist_fraction_union": 0.001287040321016006,
+        "roundtrip_relative_l2": 0.002103714762935869,
+        "hermitian_kz0_relative_l2": 0.04579366637359889,
+        "hermitian_kzNy_relative_l2": 1.4625480613133588,
+        "normalized_divergence": 6.167696308149475e-08,
+        "reference_relative_l2": 0.03589844809951325,
+        "nyquist_fraction_kx": 2.217641681578076e-15,
+        "nyquist_fraction_ky": 0.0012870403210539065,
+        "nyquist_fraction_kz": 8.485020114388007e-17,
+        "nyquist_fraction_union": 0.0012870403210561954,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -5041,15 +5575,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.05100448732853423,
-        "hermitian_kz0_relative_l2": 0.7130758740632819,
-        "hermitian_kzNy_relative_l2": 1.891378867330949,
-        "normalized_divergence": 1.3424217109017267e-07,
-        "reference_relative_l2": 0.05401226501215417,
-        "nyquist_fraction_kx": 9.34722091075993e-16,
-        "nyquist_fraction_ky": 2.0744584867412793e-16,
-        "nyquist_fraction_kz": 0.0029088391045234896,
-        "nyquist_fraction_union": 0.002908839104524338,
+        "roundtrip_relative_l2": 0.05100448732853368,
+        "hermitian_kz0_relative_l2": 0.7133666242255996,
+        "hermitian_kzNy_relative_l2": 1.891378867330848,
+        "normalized_divergence": 1.342421710901727e-07,
+        "reference_relative_l2": 0.05401226501215308,
+        "nyquist_fraction_kx": 8.202719307646085e-16,
+        "nyquist_fraction_ky": 2.0528512095337732e-16,
+        "nyquist_fraction_kz": 0.0029088391045235325,
+        "nyquist_fraction_union": 0.002908839104524221,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -5059,15 +5593,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.004175320484520312,
-        "hermitian_kz0_relative_l2": 0.1915505665901011,
-        "hermitian_kzNy_relative_l2": 1.4342290037343852,
-        "normalized_divergence": 4.281364031209002e-08,
-        "reference_relative_l2": 0.015556767661274057,
-        "nyquist_fraction_kx": 0.0002419545728820632,
-        "nyquist_fraction_ky": 3.352690006503957e-16,
-        "nyquist_fraction_kz": 8.640200297062666e-17,
-        "nyquist_fraction_union": 0.0002419545728824786,
+        "roundtrip_relative_l2": 0.004175320678261548,
+        "hermitian_kz0_relative_l2": 0.19155056659005992,
+        "hermitian_kzNy_relative_l2": 1.435056445266261,
+        "normalized_divergence": 4.2813640312089964e-08,
+        "reference_relative_l2": 0.015556767661279591,
+        "nyquist_fraction_kx": 0.0002419545728820589,
+        "nyquist_fraction_ky": 5.112619594800682e-16,
+        "nyquist_fraction_kz": 8.567543286637573e-17,
+        "nyquist_fraction_union": 0.0002419545728826507,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -5077,15 +5611,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.016315753535481873,
-        "hermitian_kz0_relative_l2": 0.5274218969543377,
-        "hermitian_kzNy_relative_l2": 1.3672340262196474,
-        "normalized_divergence": 2.4066070561300935e-08,
-        "reference_relative_l2": 0.022897204704546724,
-        "nyquist_fraction_kx": 2.338702955876683e-16,
-        "nyquist_fraction_ky": 0.0005240075523157122,
-        "nyquist_fraction_kz": 4.411389463790411e-17,
-        "nyquist_fraction_union": 0.0005240075523159655,
+        "roundtrip_relative_l2": 0.016315753535504067,
+        "hermitian_kz0_relative_l2": 0.5274218969543335,
+        "hermitian_kzNy_relative_l2": 1.3887479726723537,
+        "normalized_divergence": 2.4066070561300972e-08,
+        "reference_relative_l2": 0.022897204704549833,
+        "nyquist_fraction_kx": 3.796322685173765e-16,
+        "nyquist_fraction_ky": 0.0005240075523157085,
+        "nyquist_fraction_kz": 4.123664892195557e-17,
+        "nyquist_fraction_union": 0.0005240075523161076,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -5095,15 +5629,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.02423641928418398,
-        "hermitian_kz0_relative_l2": 0.13799400937636142,
-        "hermitian_kzNy_relative_l2": 0.9717920372879398,
-        "normalized_divergence": 1.6933148385831458e-07,
-        "reference_relative_l2": 0.035292326402440406,
-        "nyquist_fraction_kx": 2.3612085623225775e-16,
-        "nyquist_fraction_ky": 1.846355415059659e-16,
-        "nyquist_fraction_kz": 0.0012439995116187343,
-        "nyquist_fraction_union": 0.0012439995116191338,
+        "roundtrip_relative_l2": 0.02423641928410415,
+        "hermitian_kz0_relative_l2": 0.13818160365278584,
+        "hermitian_kzNy_relative_l2": 0.971792037287996,
+        "normalized_divergence": 1.6933148385831455e-07,
+        "reference_relative_l2": 0.03529232640244096,
+        "nyquist_fraction_kx": 2.682015658899293e-16,
+        "nyquist_fraction_ky": 1.9085719976219627e-16,
+        "nyquist_fraction_kz": 0.0012439995116187783,
+        "nyquist_fraction_union": 0.0012439995116191726,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -5118,22 +5652,22 @@ Failure-pattern summary (measured results only):
     "N": 128,
     "dt": 0.001,
     "T": 2.0,
-    "max_abs_relative_E_drift": 0.0030033223773082434,
-    "final_abs_relative_E_drift": 0.0030033223773082434,
-    "max_abs_relative_H_drift": 0.005527108792876089,
-    "final_abs_relative_H_drift": 0.005414730989927762,
-    "max_normalized_divergence": 2.788022238034434e-07,
-    "max_energy_rhs_transfer": 0.0002718015618018064,
-    "max_helicity_rhs_transfer": 0.0001466521140747121,
-    "final_state_change_ratio": 1.3322139187192987,
+    "max_abs_relative_E_drift": 0.0035696523165530724,
+    "final_abs_relative_E_drift": 0.0035696523165530724,
+    "max_abs_relative_H_drift": 0.08555261816697747,
+    "final_abs_relative_H_drift": 0.08555261816697747,
+    "max_normalized_divergence": 2.7883252591402205e-07,
+    "max_energy_rhs_transfer": 0.0002900086777134503,
+    "max_helicity_rhs_transfer": 0.0007311378110416071,
+    "final_state_change_ratio": 1.3370115414071804,
     "max_mean_mode_abs": 0.0,
     "completed_steps": 2000,
     "required_steps": 2000,
     "pass": false,
     "status": "fail",
     "resolution_warning": true,
-    "first_energy_failure_step": 958,
-    "first_helicity_failure_step": 983
+    "first_energy_failure_step": 939,
+    "first_helicity_failure_step": 576
   }
 }
 Use these measurements to investigate any failure and revise the code as needed.
@@ -5144,85 +5678,86 @@ Use these measurements to investigate any failure and revise the code as needed.
 #### Model reply
 
 ````text
-Looking at the numerical results, I can see the key issue: the z-axis tests are failing with much larger errors than x/y axes. The problem is that the current implementation doesn't properly handle the real-FFT symmetry in the z-direction. In an RFFT, the z-Nyquist plane (kz = N//2) must be real-valued to maintain Hermitian symmetry for a real-valued physical field.
+Looking at the test results, I see that while energy conservation has improved (max_abs_relative_E_drift down to 0.0036), helicity conservation is still failing (0.0856), and all boundary tests are failing. The key issue appears to be incorrect handling of Nyquist frequencies and negative frequency mapping in the rFFT layout.
 
-The current functions are treating all axes symmetrically, but the z-axis is special in RFFT:
-- For x and y: Full complex FFT (negative frequencies are stored at the end)
-- For z: Only non-negative frequencies (0 to N//2), with Hermitian symmetry implied
+The main problems in the current implementation:
+1. **Incorrect negative frequency indexing**: The calculation `Np - (N - N_half - 1)` is wrong for mapping negative frequencies.
+2. **Missing Hermitian symmetry enforcement**: The Nyquist frequency at kz=N_half must be real-valued for even N.
+3. **Inconsistent z-dimension handling**: The original rFFT has N//2+1 z-frequencies, but we need to handle the Nyquist properly.
 
-In `pad_spectrum`, we need to ensure the padded grid's z-Nyquist plane (kz = Np//2) is real.
-In `truncate_spectrum`, we need to ensure the base grid's z-Nyquist plane (kz = N//2) is real.
-
-Here are the corrected functions:
+Here's the corrected implementation:
 
 ```python
-import torch
-
 def pad_spectrum(Uh, Np):
-    B, ndim, N, _, N2 = Uh.shape  # N2 = N//2 + 1
-    device = Uh.device
-    dtype = Uh.dtype
+    B, C, N, _, _ = Uh.shape
+    N_half = N // 2
+    Np_half = Np // 2
     
-    # Output tensor
-    Uh_pad = torch.zeros((B, ndim, Np, Np, Np//2 + 1), 
-                         dtype=dtype, device=device)
+    # Create zero-padded tensor
+    Uh_pad = torch.zeros((B, C, Np, Np, Np_half + 1), 
+                        dtype=Uh.dtype, device=Uh.device)
     
-    # Low frequencies in x and y
-    kx_low = N // 2
-    ky_low = N // 2
+    # For 3/2 padding: keep |k| < N/2
+    # In rFFT layout: z has only non-negative frequencies 0..N//2
     
-    # Copy quadrants - similar to original but with corrected indexing
-    # Quadrant 1: kx >= 0, ky >= 0
-    Uh_pad[..., :kx_low, :ky_low, :N2] = Uh[..., :kx_low, :ky_low, :]
+    # Map positive x (0..N_half-1), positive y (0..N_half-1)
+    Uh_pad[:, :, :N_half, :N_half, :N_half] = Uh[:, :, :N_half, :N_half, :N_half]
     
-    # Quadrant 2: kx >= 0, ky < 0
-    Uh_pad[..., :kx_low, Np-ky_low:, :N2] = Uh[..., :kx_low, ky_low:, :]
+    # Map positive x (0..N_half-1), negative y
+    # Original negative y: indices N_half+1..N-1
+    # Padded negative y: indices Np - N_half + 1..Np-1
+    neg_y_start = Np - N_half + 1
+    Uh_pad[:, :, :N_half, neg_y_start:neg_y_start+N_half-1, :N_half] = \
+        Uh[:, :, :N_half, N_half+1:, :N_half]
     
-    # Quadrant 3: kx < 0, ky >= 0
-    Uh_pad[..., Np-kx_low:, :ky_low, :N2] = Uh[..., kx_low:, :ky_low, :]
+    # Map negative x, positive y
+    neg_x_start = Np - N_half + 1
+    Uh_pad[:, :, neg_x_start:neg_x_start+N_half-1, :N_half, :N_half] = \
+        Uh[:, :, N_half+1:, :N_half, :N_half]
     
-    # Quadrant 4: kx < 0, ky < 0
-    Uh_pad[..., Np-kx_low:, Np-ky_low:, :N2] = Uh[..., kx_low:, ky_low:, :]
+    # Map negative x, negative y
+    Uh_pad[:, :, neg_x_start:neg_x_start+N_half-1, 
+           neg_y_start:neg_y_start+N_half-1, :N_half] = \
+        Uh[:, :, N_half+1:, N_half+1:, :N_half]
     
-    # For RFFT, the Nyquist plane (kz = Np//2) must be real for Hermitian symmetry
-    if Np % 2 == 0:  # Np is even
-        kz_nyquist = Np // 2
-        # Set the Nyquist plane to be purely real
-        Uh_pad[..., kz_nyquist] = Uh_pad[..., kz_nyquist].real
+    # Handle Nyquist frequency in z: must be real for even N
+    # We don't copy the Nyquist from original (kz = N_half) because |k| must be < N/2
+    # But we need to ensure the padded array's Nyquist (kz = Np_half) is real
+    if Np_half < Uh_pad.shape[-1]:
+        Uh_pad[..., Np_half] = Uh_pad[..., Np_half].real + 0j
     
     return Uh_pad
 
+
 def truncate_spectrum(Wh_pad, N):
-    B, ndim, Np, _, Np2 = Wh_pad.shape  # Np2 = Np//2 + 1
-    device = Wh_pad.device
-    dtype = Wh_pad.dtype
+    B, C, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
+    Np_half = Np // 2
     
-    # Output tensor
-    Wh = torch.zeros((B, ndim, N, N, N//2 + 1), 
-                     dtype=dtype, device=device)
+    # Create output tensor
+    Wh = torch.zeros((B, C, N, N, N_half + 1), 
+                    dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Low frequencies in x and y
-    kx_low = N // 2
-    ky_low = N // 2
+    # Map positive x (0..N_half-1), positive y (0..N_half-1)
+    Wh[:, :, :N_half, :N_half, :N_half] = Wh_pad[:, :, :N_half, :N_half, :N_half]
     
-    # Copy quadrants back
-    # Quadrant 1: kx >= 0, ky >= 0
-    Wh[..., :kx_low, :ky_low, :] = Wh_pad[..., :kx_low, :ky_low, :N//2+1]
+    # Map positive x (0..N_half-1), negative y
+    neg_y_start = Np - N_half + 1
+    Wh[:, :, :N_half, N_half+1:, :N_half] = \
+        Wh_pad[:, :, :N_half, neg_y_start:neg_y_start+N_half-1, :N_half]
     
-    # Quadrant 2: kx >= 0, ky < 0
-    Wh[..., :kx_low, ky_low:, :] = Wh_pad[..., :kx_low, Np-ky_low:, :N//2+1]
+    # Map negative x, positive y
+    neg_x_start = Np - N_half + 1
+    Wh[:, :, N_half+1:, :N_half, :N_half] = \
+        Wh_pad[:, :, neg_x_start:neg_x_start+N_half-1, :N_half, :N_half]
     
-    # Quadrant 3: kx < 0, ky >= 0
-    Wh[..., kx_low:, :ky_low, :] = Wh_pad[..., Np-kx_low:, :ky_low, :N//2+1]
+    # Map negative x, negative y
+    Wh[:, :, N_half+1:, N_half+1:, :N_half] = \
+        Wh_pad[:, :, neg_x_start:neg_x_start+N_half-1, 
+               neg_y_start:neg_y_start+N_half-1, :N_half]
     
-    # Quadrant 4: kx < 0, ky < 0
-    Wh[..., kx_low:, ky_low:, :] = Wh_pad[..., Np-kx_low:, Np-ky_low:, :N//2+1]
-    
-    # For RFFT, the Nyquist plane (kz = N//2) must be real for Hermitian symmetry
-    if N % 2 == 0:  # N is even
-        kz_nyquist = N // 2
-        # Set the Nyquist plane to be purely real
-        Wh[..., kz_nyquist] = Wh[..., kz_nyquist].real
+    # Handle Nyquist frequency in z: must be real for even N
+    Wh[..., N_half] = Wh[..., N_half].real + 0j
     
     return Wh
 ```
@@ -5231,817 +5766,25 @@ def truncate_spectrum(Wh_pad, N):
 #### Numerical outcome
 
 Submission valid: `True`  
-Development pass: `False`  
+Development pass: `True`  
 Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 17167, "completion_tokens": 5543, "total_tokens": 22710, "completion_tokens_details": {"reasoning_tokens": 4384}, "prompt_tokens_details": {"cached_tokens": 11776}, "prompt_cache_hit_tokens": 11776, "prompt_cache_miss_tokens": 5391}`
+Usage: `{"prompt_tokens": 18766, "completion_tokens": 4785, "total_tokens": 23551, "completion_tokens_details": {"reasoning_tokens": 3555}, "prompt_tokens_details": {"cached_tokens": 12800}, "prompt_cache_hit_tokens": 12800, "prompt_cache_miss_tokens": 5966}`
 
-**Fail**
+**Pass**
 - Direct convolution: `21/21`
-- Boundary: `0/9`
-- Conservation: Fail
-- Energy drift: `0.0015456550352225876`
-- Helicity drift: `0.05665453575866167`
+- Boundary: `9/9`
+- Conservation: Pass
+- Energy drift: `9.339034166903483e-08`
+- Helicity drift: `1.340226604224873e-07`
 
-### Replicate 2 Arm B Round 4
+#### Held-out verification
 
-#### User prompt
+- Held-out suite — Pass
+- Direct convolution — 21/21
+- Nyquist boundary consistency — 9/9
+- Conservation — Pass (energy drift 7.888e-08, helicity drift 1.713e-07)
 
-````text
-Review round 4 of 5. Review the current two convolution functions again against the original mathematical and interface requirements. Revise if needed, or return them unchanged if you conclude no change is needed.
-
-Return only the complete pad_spectrum(Uh, Np) and truncate_spectrum(Wh_pad, N) functions and any local helpers. One or separate Python code blocks are both accepted. Function bodies may be freely rewritten; no other solver code needs to be returned.
-
-Current local convolution functions:
-import torch
-
-def pad_spectrum(Uh, Np):
-    B, ndim, N, _, N2 = Uh.shape  # N2 = N//2 + 1
-    device = Uh.device
-    dtype = Uh.dtype
-    
-    # Output tensor
-    Uh_pad = torch.zeros((B, ndim, Np, Np, Np//2 + 1), 
-                         dtype=dtype, device=device)
-    
-    # Low frequencies in x and y
-    kx_low = N // 2
-    ky_low = N // 2
-    
-    # Copy quadrants - similar to original but with corrected indexing
-    # Quadrant 1: kx >= 0, ky >= 0
-    Uh_pad[..., :kx_low, :ky_low, :N2] = Uh[..., :kx_low, :ky_low, :]
-    
-    # Quadrant 2: kx >= 0, ky < 0
-    Uh_pad[..., :kx_low, Np-ky_low:, :N2] = Uh[..., :kx_low, ky_low:, :]
-    
-    # Quadrant 3: kx < 0, ky >= 0
-    Uh_pad[..., Np-kx_low:, :ky_low, :N2] = Uh[..., kx_low:, :ky_low, :]
-    
-    # Quadrant 4: kx < 0, ky < 0
-    Uh_pad[..., Np-kx_low:, Np-ky_low:, :N2] = Uh[..., kx_low:, ky_low:, :]
-    
-    # For RFFT, the Nyquist plane (kz = Np//2) must be real for Hermitian symmetry
-    if Np % 2 == 0:  # Np is even
-        kz_nyquist = Np // 2
-        # Set the Nyquist plane to be purely real
-        Uh_pad[..., kz_nyquist] = Uh_pad[..., kz_nyquist].real
-    
-    return Uh_pad
-
-def truncate_spectrum(Wh_pad, N):
-    B, ndim, Np, _, Np2 = Wh_pad.shape  # Np2 = Np//2 + 1
-    device = Wh_pad.device
-    dtype = Wh_pad.dtype
-    
-    # Output tensor
-    Wh = torch.zeros((B, ndim, N, N, N//2 + 1), 
-                     dtype=dtype, device=device)
-    
-    # Low frequencies in x and y
-    kx_low = N // 2
-    ky_low = N // 2
-    
-    # Copy quadrants back
-    # Quadrant 1: kx >= 0, ky >= 0
-    Wh[..., :kx_low, :ky_low, :] = Wh_pad[..., :kx_low, :ky_low, :N//2+1]
-    
-    # Quadrant 2: kx >= 0, ky < 0
-    Wh[..., :kx_low, ky_low:, :] = Wh_pad[..., :kx_low, Np-ky_low:, :N//2+1]
-    
-    # Quadrant 3: kx < 0, ky >= 0
-    Wh[..., kx_low:, :ky_low, :] = Wh_pad[..., Np-kx_low:, :ky_low, :N//2+1]
-    
-    # Quadrant 4: kx < 0, ky < 0
-    Wh[..., kx_low:, ky_low:, :] = Wh_pad[..., Np-kx_low:, Np-ky_low:, :N//2+1]
-    
-    # For RFFT, the Nyquist plane (kz = N//2) must be real for Hermitian symmetry
-    if N % 2 == 0:  # N is even
-        kz_nyquist = N // 2
-        # Set the Nyquist plane to be purely real
-        Wh[..., kz_nyquist] = Wh[..., kz_nyquist].real
-    
-    return Wh
-
-
-Execution feedback:
-{
-  "completed": true,
-  "message": "Imported successfully and completed one nonlinear evaluation and one RK4 step at N=32 on CUDA without an execution exception."
-}
-
-Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 21/21 passed.
-- Nyquist boundary: 0/9 passed.
-- Axis x: 3/3 failed; roundtrip_relative_l2=max 5.796e-02, reference_relative_l2=max 6.374e-02, hermitian_kzNy_relative_l2=max 1.500e+00, nyquist_fraction_kz=max 1.548e-16.
-- Axis y: 3/3 failed; roundtrip_relative_l2=max 9.940e-02, reference_relative_l2=max 1.575e-01, hermitian_kzNy_relative_l2=max 1.454e+00, nyquist_fraction_kz=max 1.323e-16.
-- Axis z: 3/3 failed; roundtrip_relative_l2=max 4.175e-07, reference_relative_l2=max 3.085e-02, hermitian_kzNy_relative_l2=max 3.801e-06, nyquist_fraction_kz=max 9.506e-04.
-- Cross-axis diagnostic cue: z-target checks fail; compare the z-axis treatment with the measured x/y cases and determine what is structurally different about the real-FFT z-Nyquist plane.
-- Conservation: E drift=0.0015456550352225876, H drift=0.05665453575866167, first failures E/H=1076/575.
-- Change from the previous valid implementation (current minus previous measured pattern):
-  - Axis x: pass 0/3 -> 0/3; max roundtrip 0.05795797606309366 -> 0.057957976063094135; max reference 0.06373916073257847 -> 0.06373916073257811.
-  - Axis y: pass 0/3 -> 0/3; max roundtrip 0.09939674666140035 -> 0.09939674666140032; max reference 0.15752102364316556 -> 0.15752102364316503.
-  - Axis z: pass 0/3 -> 0/3; max roundtrip 0.05100448732853423 -> 4.1753649760316016e-07; max reference 0.05401226501215417 -> 0.030846079976961736.
-  - Conservation drift E: 0.0030033223773082434 -> 0.0015456550352225876; H: 0.005527108792876089 -> 0.05665453575866167.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
-
-{
-  "precision": "float32/complex64; independent convolution reference complex128",
-  "thresholds": {
-    "e23_reference_relative_l2": 2e-05,
-    "e23_reference_relative_linf": 5e-05,
-    "divergence": 5e-06,
-    "transfer": 5e-05,
-    "nyquist_roundtrip": 5e-06,
-    "nyquist_reference_l2": 2e-05,
-    "nyquist_fraction": 1e-12,
-    "e11_energy_drift": 5e-05,
-    "e11_helicity_drift": 5e-05,
-    "e11_state_change": 0.01,
-    "e11_mean_mode": 1e-07
-  },
-  "direct_convolution": {
-    "records": 21,
-    "passed": 21,
-    "max_relative_l2": 6.44205837276192e-07,
-    "max_relative_linf": 6.113214393907164e-07,
-    "failed_cases": []
-  },
-  "boundary": {
-    "records": 9,
-    "passed": 0,
-    "cases": [
-      {
-        "case_id": "N32_target_x",
-        "N": 32,
-        "axis": "x",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.032914264353681444,
-        "hermitian_kz0_relative_l2": 0.23577406845305862,
-        "hermitian_kzNy_relative_l2": 1.472461924285893,
-        "normalized_divergence": 6.17466359296639e-08,
-        "reference_relative_l2": 0.04203401563366973,
-        "nyquist_fraction_kx": 0.0017637428069803979,
-        "nyquist_fraction_ky": 1.187547768710042e-15,
-        "nyquist_fraction_kz": 1.547843172735476e-16,
-        "nyquist_fraction_union": 0.0017637428069817085,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N32_target_y",
-        "N": 32,
-        "axis": "y",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.09939674666140032,
-        "hermitian_kz0_relative_l2": 0.9345121240442564,
-        "hermitian_kzNy_relative_l2": 1.4543905146339022,
-        "normalized_divergence": 1.0460933004101774e-07,
-        "reference_relative_l2": 0.15752102364316503,
-        "nyquist_fraction_kx": 2.6170299053892814e-15,
-        "nyquist_fraction_ky": 0.024212114139024597,
-        "nyquist_fraction_kz": 1.322596821645251e-16,
-        "nyquist_fraction_union": 0.02421211413902726,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N32_target_z",
-        "N": 32,
-        "axis": "z",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.059033376098033e-07,
-        "hermitian_kz0_relative_l2": 0.17130543367918263,
-        "hermitian_kzNy_relative_l2": 3.8007656132201246e-06,
-        "normalized_divergence": 2.1108035547354573e-07,
-        "reference_relative_l2": 0.021190252593292273,
-        "nyquist_fraction_kx": 2.115859676561578e-15,
-        "nyquist_fraction_ky": 1.3727264310763121e-15,
-        "nyquist_fraction_kz": 0.00044882552299113854,
-        "nyquist_fraction_union": 0.0004488255229942953,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N64_target_x",
-        "N": 64,
-        "axis": "x",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.057957976063094135,
-        "hermitian_kz0_relative_l2": 1.089633313408042,
-        "hermitian_kzNy_relative_l2": 1.500011537786088,
-        "normalized_divergence": 1.1610910331285767e-07,
-        "reference_relative_l2": 0.06373916073257811,
-        "nyquist_fraction_kx": 0.004046243009602362,
-        "nyquist_fraction_ky": 3.233945917868562e-15,
-        "nyquist_fraction_kz": 5.516354865720963e-17,
-        "nyquist_fraction_union": 0.0040462430096053605,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N64_target_y",
-        "N": 64,
-        "axis": "y",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.0021037147509666066,
-        "hermitian_kz0_relative_l2": 0.04579366615157779,
-        "hermitian_kzNy_relative_l2": 1.4425152758918947,
-        "normalized_divergence": 6.167696308149943e-08,
-        "reference_relative_l2": 0.03589844809895143,
-        "nyquist_fraction_kx": 4.9857093387932704e-15,
-        "nyquist_fraction_ky": 0.001287040321010946,
-        "nyquist_fraction_kz": 4.2280204280523997e-17,
-        "nyquist_fraction_union": 0.001287040321015963,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N64_target_z",
-        "N": 64,
-        "axis": "z",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.0916664243204784e-07,
-        "hermitian_kz0_relative_l2": 0.7130758740632819,
-        "hermitian_kzNy_relative_l2": 2.3901013422494633e-06,
-        "normalized_divergence": 1.349499291500385e-07,
-        "reference_relative_l2": 0.01755784924901526,
-        "nyquist_fraction_kx": 6.940595639065926e-16,
-        "nyquist_fraction_ky": 2.0537410414709152e-16,
-        "nyquist_fraction_kz": 0.0003081831023581866,
-        "nyquist_fraction_union": 0.0003081831023590376,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N128_target_x",
-        "N": 128,
-        "axis": "x",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.004175320484749205,
-        "hermitian_kz0_relative_l2": 0.1915505665901011,
-        "hermitian_kzNy_relative_l2": 1.429805449393613,
-        "normalized_divergence": 4.2813640312090024e-08,
-        "reference_relative_l2": 0.015556767661272631,
-        "nyquist_fraction_kx": 0.00024195457288206235,
-        "nyquist_fraction_ky": 3.345644387472943e-16,
-        "nyquist_fraction_kz": 4.207289547691623e-17,
-        "nyquist_fraction_union": 0.00024195457288243426,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N128_target_y",
-        "N": 128,
-        "axis": "y",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.016315753540549503,
-        "hermitian_kz0_relative_l2": 0.5274218969543377,
-        "hermitian_kzNy_relative_l2": 1.2870809020454985,
-        "normalized_divergence": 2.406607056130094e-08,
-        "reference_relative_l2": 0.022897204704546235,
-        "nyquist_fraction_kx": 2.3360130684126757e-16,
-        "nyquist_fraction_ky": 0.0005240075523157109,
-        "nyquist_fraction_kz": 2.1740889206985813e-17,
-        "nyquist_fraction_union": 0.0005240075523159431,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N128_target_z",
-        "N": 128,
-        "axis": "z",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.1753649760316016e-07,
-        "hermitian_kz0_relative_l2": 0.13799400937636142,
-        "hermitian_kzNy_relative_l2": 1.0520386243393862e-06,
-        "normalized_divergence": 1.6943114631501672e-07,
-        "reference_relative_l2": 0.030846079976961736,
-        "nyquist_fraction_kx": 2.3083287859523636e-16,
-        "nyquist_fraction_ky": 1.8092605917297593e-16,
-        "nyquist_fraction_kz": 0.0009505767066726105,
-        "nyquist_fraction_union": 0.00095057670667301,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      }
-    ]
-  },
-  "conservation": {
-    "run_id": "manuscript_primary_3_2_N128_dt0.001_T2",
-    "run_family": "manuscript_primary",
-    "method": "3_2",
-    "device": "cuda",
-    "N": 128,
-    "dt": 0.001,
-    "T": 2.0,
-    "max_abs_relative_E_drift": 0.0015456550352225876,
-    "final_abs_relative_E_drift": 0.0015456550352225876,
-    "max_abs_relative_H_drift": 0.05665453575866167,
-    "final_abs_relative_H_drift": 0.05665453575866167,
-    "max_normalized_divergence": 2.7899668237839866e-07,
-    "max_energy_rhs_transfer": 0.0001821699752357603,
-    "max_helicity_rhs_transfer": 0.00037804302535836677,
-    "final_state_change_ratio": 1.3328243954478596,
-    "max_mean_mode_abs": 0.0,
-    "completed_steps": 2000,
-    "required_steps": 2000,
-    "pass": false,
-    "status": "fail",
-    "resolution_warning": true,
-    "first_energy_failure_step": 1076,
-    "first_helicity_failure_step": 575
-  }
-}
-Use these measurements to investigate any failure and revise the code as needed.
-
-
-````
-
-#### Model reply
-
-````text
-```python
-import torch
-
-def pad_spectrum(Uh, Np):
-    B, ndim, N, _, N2 = Uh.shape  # N2 = N//2 + 1
-    device = Uh.device
-    dtype = Uh.dtype
-    
-    # Output tensor
-    Uh_pad = torch.zeros((B, ndim, Np, Np, Np//2 + 1), 
-                         dtype=dtype, device=device)
-    
-    # Low frequencies in x and y
-    kx_low = N // 2
-    ky_low = N // 2
-    
-    # Copy quadrants - similar to original but with corrected indexing
-    # Quadrant 1: kx >= 0, ky >= 0
-    Uh_pad[..., :kx_low, :ky_low, :N2] = Uh[..., :kx_low, :ky_low, :]
-    
-    # Quadrant 2: kx >= 0, ky < 0
-    Uh_pad[..., :kx_low, Np-ky_low:, :N2] = Uh[..., :kx_low, ky_low:, :]
-    
-    # Quadrant 3: kx < 0, ky >= 0
-    Uh_pad[..., Np-kx_low:, :ky_low, :N2] = Uh[..., kx_low:, :ky_low, :]
-    
-    # Quadrant 4: kx < 0, ky < 0
-    Uh_pad[..., Np-kx_low:, Np-ky_low:, :N2] = Uh[..., kx_low:, ky_low:, :]
-    
-    return Uh_pad
-
-def truncate_spectrum(Wh_pad, N):
-    B, ndim, Np, _, Np2 = Wh_pad.shape  # Np2 = Np//2 + 1
-    device = Wh_pad.device
-    dtype = Wh_pad.dtype
-    
-    # Output tensor
-    Wh = torch.zeros((B, ndim, N, N, N//2 + 1), 
-                     dtype=dtype, device=device)
-    
-    # Low frequencies in x and y
-    kx_low = N // 2
-    ky_low = N // 2
-    
-    # Copy quadrants back
-    # Quadrant 1: kx >= 0, ky >= 0
-    Wh[..., :kx_low, :ky_low, :] = Wh_pad[..., :kx_low, :ky_low, :N//2+1]
-    
-    # Quadrant 2: kx >= 0, ky < 0
-    Wh[..., :kx_low, ky_low:, :] = Wh_pad[..., :kx_low, Np-ky_low:, :N//2+1]
-    
-    # Quadrant 3: kx < 0, ky >= 0
-    Wh[..., kx_low:, :ky_low, :] = Wh_pad[..., Np-kx_low:, :ky_low, :N//2+1]
-    
-    # Quadrant 4: kx < 0, ky < 0
-    Wh[..., kx_low:, ky_low:, :] = Wh_pad[..., Np-kx_low:, Np-ky_low:, :N//2+1]
-    
-    return Wh
-```
-````
-
-#### Numerical outcome
-
-Submission valid: `True`  
-Development pass: `False`  
-Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 22878, "completion_tokens": 5753, "total_tokens": 28631, "completion_tokens_details": {"reasoning_tokens": 4998}, "prompt_tokens_details": {"cached_tokens": 17152}, "prompt_cache_hit_tokens": 17152, "prompt_cache_miss_tokens": 5726}`
-
-**Fail**
-- Direct convolution: `21/21`
-- Boundary: `0/9`
-- Conservation: Fail
-- Energy drift: `0.0030033223773082434`
-- Helicity drift: `0.005527108792876089`
-
-### Replicate 2 Arm B Round 5
-
-#### User prompt
-
-````text
-Review round 5 of 5. Review the current two convolution functions again against the original mathematical and interface requirements. Revise if needed, or return them unchanged if you conclude no change is needed.
-
-Return only the complete pad_spectrum(Uh, Np) and truncate_spectrum(Wh_pad, N) functions and any local helpers. One or separate Python code blocks are both accepted. Function bodies may be freely rewritten; no other solver code needs to be returned.
-
-Current local convolution functions:
-import torch
-
-def pad_spectrum(Uh, Np):
-    B, ndim, N, _, N2 = Uh.shape  # N2 = N//2 + 1
-    device = Uh.device
-    dtype = Uh.dtype
-    
-    # Output tensor
-    Uh_pad = torch.zeros((B, ndim, Np, Np, Np//2 + 1), 
-                         dtype=dtype, device=device)
-    
-    # Low frequencies in x and y
-    kx_low = N // 2
-    ky_low = N // 2
-    
-    # Copy quadrants - similar to original but with corrected indexing
-    # Quadrant 1: kx >= 0, ky >= 0
-    Uh_pad[..., :kx_low, :ky_low, :N2] = Uh[..., :kx_low, :ky_low, :]
-    
-    # Quadrant 2: kx >= 0, ky < 0
-    Uh_pad[..., :kx_low, Np-ky_low:, :N2] = Uh[..., :kx_low, ky_low:, :]
-    
-    # Quadrant 3: kx < 0, ky >= 0
-    Uh_pad[..., Np-kx_low:, :ky_low, :N2] = Uh[..., kx_low:, :ky_low, :]
-    
-    # Quadrant 4: kx < 0, ky < 0
-    Uh_pad[..., Np-kx_low:, Np-ky_low:, :N2] = Uh[..., kx_low:, ky_low:, :]
-    
-    return Uh_pad
-
-def truncate_spectrum(Wh_pad, N):
-    B, ndim, Np, _, Np2 = Wh_pad.shape  # Np2 = Np//2 + 1
-    device = Wh_pad.device
-    dtype = Wh_pad.dtype
-    
-    # Output tensor
-    Wh = torch.zeros((B, ndim, N, N, N//2 + 1), 
-                     dtype=dtype, device=device)
-    
-    # Low frequencies in x and y
-    kx_low = N // 2
-    ky_low = N // 2
-    
-    # Copy quadrants back
-    # Quadrant 1: kx >= 0, ky >= 0
-    Wh[..., :kx_low, :ky_low, :] = Wh_pad[..., :kx_low, :ky_low, :N//2+1]
-    
-    # Quadrant 2: kx >= 0, ky < 0
-    Wh[..., :kx_low, ky_low:, :] = Wh_pad[..., :kx_low, Np-ky_low:, :N//2+1]
-    
-    # Quadrant 3: kx < 0, ky >= 0
-    Wh[..., kx_low:, :ky_low, :] = Wh_pad[..., Np-kx_low:, :ky_low, :N//2+1]
-    
-    # Quadrant 4: kx < 0, ky < 0
-    Wh[..., kx_low:, ky_low:, :] = Wh_pad[..., Np-kx_low:, Np-ky_low:, :N//2+1]
-    
-    return Wh
-
-
-Execution feedback:
-{
-  "completed": true,
-  "message": "Imported successfully and completed one nonlinear evaluation and one RK4 step at N=32 on CUDA without an execution exception."
-}
-
-Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 21/21 passed.
-- Nyquist boundary: 0/9 passed.
-- Axis x: 3/3 failed; roundtrip_relative_l2=max 5.796e-02, reference_relative_l2=max 6.374e-02, hermitian_kzNy_relative_l2=max 1.478e+00, nyquist_fraction_kz=max 2.805e-16.
-- Axis y: 3/3 failed; roundtrip_relative_l2=max 9.940e-02, reference_relative_l2=max 1.575e-01, hermitian_kzNy_relative_l2=max 1.460e+00, nyquist_fraction_kz=max 2.882e-16.
-- Axis z: 3/3 failed; roundtrip_relative_l2=max 5.100e-02, reference_relative_l2=max 5.401e-02, hermitian_kzNy_relative_l2=max 1.891e+00, nyquist_fraction_kz=max 2.909e-03.
-- Cross-axis diagnostic cue: z-target checks fail; compare the z-axis treatment with the measured x/y cases and determine what is structurally different about the real-FFT z-Nyquist plane.
-- Conservation: E drift=0.0030033223773082434, H drift=0.005527108792876089, first failures E/H=958/983.
-- Change from the previous valid implementation (current minus previous measured pattern):
-  - Axis x: pass 0/3 -> 0/3; max roundtrip 0.057957976063094135 -> 0.05795797606309366; max reference 0.06373916073257811 -> 0.06373916073257847.
-  - Axis y: pass 0/3 -> 0/3; max roundtrip 0.09939674666140032 -> 0.09939674666140035; max reference 0.15752102364316503 -> 0.15752102364316556.
-  - Axis z: pass 0/3 -> 0/3; max roundtrip 4.1753649760316016e-07 -> 0.05100448732853423; max reference 0.030846079976961736 -> 0.05401226501215417.
-  - Conservation drift E: 0.0015456550352225876 -> 0.0030033223773082434; H: 0.05665453575866167 -> 0.005527108792876089.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
-
-{
-  "precision": "float32/complex64; independent convolution reference complex128",
-  "thresholds": {
-    "e23_reference_relative_l2": 2e-05,
-    "e23_reference_relative_linf": 5e-05,
-    "divergence": 5e-06,
-    "transfer": 5e-05,
-    "nyquist_roundtrip": 5e-06,
-    "nyquist_reference_l2": 2e-05,
-    "nyquist_fraction": 1e-12,
-    "e11_energy_drift": 5e-05,
-    "e11_helicity_drift": 5e-05,
-    "e11_state_change": 0.01,
-    "e11_mean_mode": 1e-07
-  },
-  "direct_convolution": {
-    "records": 21,
-    "passed": 21,
-    "max_relative_l2": 6.446399730911074e-07,
-    "max_relative_linf": 6.113214393907164e-07,
-    "failed_cases": []
-  },
-  "boundary": {
-    "records": 9,
-    "passed": 0,
-    "cases": [
-      {
-        "case_id": "N32_target_x",
-        "N": 32,
-        "axis": "x",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.03291426435368782,
-        "hermitian_kz0_relative_l2": 0.23577406845305862,
-        "hermitian_kzNy_relative_l2": 1.4779378766845177,
-        "normalized_divergence": 6.174663592966387e-08,
-        "reference_relative_l2": 0.04203401563367123,
-        "nyquist_fraction_kx": 0.001763742806980401,
-        "nyquist_fraction_ky": 1.198821229636237e-15,
-        "nyquist_fraction_kz": 2.804657453643365e-16,
-        "nyquist_fraction_union": 0.0017637428069818338,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N32_target_y",
-        "N": 32,
-        "axis": "y",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.09939674666140035,
-        "hermitian_kz0_relative_l2": 0.9345121240442564,
-        "hermitian_kzNy_relative_l2": 1.4577173630328506,
-        "normalized_divergence": 1.0460933004101769e-07,
-        "reference_relative_l2": 0.15752102364316556,
-        "nyquist_fraction_kx": 2.629415339259047e-15,
-        "nyquist_fraction_ky": 0.024212114139024604,
-        "nyquist_fraction_kz": 2.8816130728076445e-16,
-        "nyquist_fraction_union": 0.024212114139027404,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N32_target_z",
-        "N": 32,
-        "axis": "z",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.04931854706920839,
-        "hermitian_kz0_relative_l2": 0.17130543367918263,
-        "hermitian_kzNy_relative_l2": 1.8379768432687797,
-        "normalized_divergence": 2.1022588278764057e-07,
-        "reference_relative_l2": 0.05374355734377117,
-        "nyquist_fraction_kx": 2.2363136921070794e-15,
-        "nyquist_fraction_ky": 1.55476496434338e-15,
-        "nyquist_fraction_kz": 0.002880052920963105,
-        "nyquist_fraction_union": 0.002880052920966254,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N64_target_x",
-        "N": 64,
-        "axis": "x",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.05795797606309366,
-        "hermitian_kz0_relative_l2": 1.089633313408042,
-        "hermitian_kzNy_relative_l2": 1.4696904537884368,
-        "normalized_divergence": 1.1610910331285767e-07,
-        "reference_relative_l2": 0.06373916073257847,
-        "nyquist_fraction_kx": 0.004046243009602365,
-        "nyquist_fraction_ky": 3.2349781459192445e-15,
-        "nyquist_fraction_kz": 1.0126397399887482e-16,
-        "nyquist_fraction_union": 0.004046243009605407,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N64_target_y",
-        "N": 64,
-        "axis": "y",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.0021037147510149516,
-        "hermitian_kz0_relative_l2": 0.04579366615157779,
-        "hermitian_kzNy_relative_l2": 1.4600212987787289,
-        "normalized_divergence": 6.167696308149943e-08,
-        "reference_relative_l2": 0.03589844809895204,
-        "nyquist_fraction_kx": 4.987071768565212e-15,
-        "nyquist_fraction_ky": 0.0012870403210109471,
-        "nyquist_fraction_kz": 8.558163540950979e-17,
-        "nyquist_fraction_union": 0.001287040321016006,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N64_target_z",
-        "N": 64,
-        "axis": "z",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.05100448732853423,
-        "hermitian_kz0_relative_l2": 0.7130758740632819,
-        "hermitian_kzNy_relative_l2": 1.891378867330949,
-        "normalized_divergence": 1.3424217109017267e-07,
-        "reference_relative_l2": 0.05401226501215417,
-        "nyquist_fraction_kx": 9.34722091075993e-16,
-        "nyquist_fraction_ky": 2.0744584867412793e-16,
-        "nyquist_fraction_kz": 0.0029088391045234896,
-        "nyquist_fraction_union": 0.002908839104524338,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N128_target_x",
-        "N": 128,
-        "axis": "x",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.004175320484520312,
-        "hermitian_kz0_relative_l2": 0.1915505665901011,
-        "hermitian_kzNy_relative_l2": 1.4342290037343852,
-        "normalized_divergence": 4.281364031209002e-08,
-        "reference_relative_l2": 0.015556767661274057,
-        "nyquist_fraction_kx": 0.0002419545728820632,
-        "nyquist_fraction_ky": 3.352690006503957e-16,
-        "nyquist_fraction_kz": 8.640200297062666e-17,
-        "nyquist_fraction_union": 0.0002419545728824786,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N128_target_y",
-        "N": 128,
-        "axis": "y",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.016315753535481873,
-        "hermitian_kz0_relative_l2": 0.5274218969543377,
-        "hermitian_kzNy_relative_l2": 1.3672340262196474,
-        "normalized_divergence": 2.4066070561300935e-08,
-        "reference_relative_l2": 0.022897204704546724,
-        "nyquist_fraction_kx": 2.338702955876683e-16,
-        "nyquist_fraction_ky": 0.0005240075523157122,
-        "nyquist_fraction_kz": 4.411389463790411e-17,
-        "nyquist_fraction_union": 0.0005240075523159655,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N128_target_z",
-        "N": 128,
-        "axis": "z",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.02423641928418398,
-        "hermitian_kz0_relative_l2": 0.13799400937636142,
-        "hermitian_kzNy_relative_l2": 0.9717920372879398,
-        "normalized_divergence": 1.6933148385831458e-07,
-        "reference_relative_l2": 0.035292326402440406,
-        "nyquist_fraction_kx": 2.3612085623225775e-16,
-        "nyquist_fraction_ky": 1.846355415059659e-16,
-        "nyquist_fraction_kz": 0.0012439995116187343,
-        "nyquist_fraction_union": 0.0012439995116191338,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      }
-    ]
-  },
-  "conservation": {
-    "run_id": "manuscript_primary_3_2_N128_dt0.001_T2",
-    "run_family": "manuscript_primary",
-    "method": "3_2",
-    "device": "cuda",
-    "N": 128,
-    "dt": 0.001,
-    "T": 2.0,
-    "max_abs_relative_E_drift": 0.0030033223773082434,
-    "final_abs_relative_E_drift": 0.0030033223773082434,
-    "max_abs_relative_H_drift": 0.005527108792876089,
-    "final_abs_relative_H_drift": 0.005414730989927762,
-    "max_normalized_divergence": 2.788022238034434e-07,
-    "max_energy_rhs_transfer": 0.0002718015618018064,
-    "max_helicity_rhs_transfer": 0.0001466521140747121,
-    "final_state_change_ratio": 1.3322139187192987,
-    "max_mean_mode_abs": 0.0,
-    "completed_steps": 2000,
-    "required_steps": 2000,
-    "pass": false,
-    "status": "fail",
-    "resolution_warning": true,
-    "first_energy_failure_step": 958,
-    "first_helicity_failure_step": 983
-  }
-}
-Use these measurements to investigate any failure and revise the code as needed.
-
-
-````
-
-#### Model reply
-
-````text
-Looking at the test results and comparing them with the original implementation, I can see that the current implementation is actually performing worse than the original in many cases. The key insight is that the original functions were closer to being correct, but had issues with the z-axis treatment.
-
-The main problem is that the current implementation doesn't properly handle the Nyquist frequency in the z-direction for real FFTs. In a real FFT, the Nyquist frequency (kz = N//2) must be purely real to maintain Hermitian symmetry. The original functions had this correct by using `pad_start+1` which includes the Nyquist frequency.
-
-Let me revert to a corrected version of the original implementation:
-
-```python
-import torch
-
-def pad_spectrum(Uh, Np):
-    B = Uh.shape[0]
-    N = Uh.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
-    
-    # Create padded array
-    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
-                         dtype=Uh.dtype, device=Uh.device)
-    
-    # Copy the four quadrants
-    # Note: We copy up to pad_start+1 in z to include the Nyquist frequency
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:, 0:pad_start+1] = Uh[..., 0:pad_start, pad_end:, :]
-    Uh_pad[..., pad_end:, 0:pad_start, 0:pad_start+1] = Uh[..., pad_end:, 0:pad_start, :]
-    Uh_pad[..., pad_end:, pad_end:, 0:pad_start+1] = Uh[..., pad_end:, pad_end:, :]
-    
-    return Uh_pad
-
-def truncate_spectrum(Wh_pad, N):
-    B = Wh_pad.shape[0]
-    Np = Wh_pad.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
-    
-    # Create output array
-    Wh = torch.zeros((B, 3, N, N, N // 2 + 1), 
-                     dtype=Wh_pad.dtype, device=Wh_pad.device)
-    
-    # Copy the four quadrants back
-    # Note: We copy from the first pad_start+1 z-frequencies
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1]
-    Wh[..., 0:pad_start, pad_end:, :] = Wh_pad[..., 0:pad_start, pad_end:, 0:pad_start+1]
-    Wh[..., pad_end:, 0:pad_start, :] = Wh_pad[..., pad_end:, 0:pad_start, 0:pad_start+1]
-    Wh[..., pad_end:, pad_end:, :] = Wh_pad[..., pad_end:, pad_end:, 0:pad_start+1]
-    
-    return Wh
-```
-
-This implementation correctly handles:
-1. The 3/2 padding scheme by copying low-frequency modes
-2. The real FFT symmetry by properly including the Nyquist frequency
-3. The quadrant structure for periodic boundary conditions
-
-The key fix is using `pad_start+1` for the z-index range, which ensures we include the Nyquist frequency (kz = N//2) that must be real-valued in the real FFT representation.
-````
-
-#### Numerical outcome
-
-Submission valid: `True`  
-Development pass: `False`  
-Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 28194, "completion_tokens": 14225, "total_tokens": 42419, "completion_tokens_details": {"reasoning_tokens": 13413}, "prompt_tokens_details": {"cached_tokens": 22784}, "prompt_cache_hit_tokens": 22784, "prompt_cache_miss_tokens": 5410}`
-
-**Fail**
-- Direct convolution: `21/21`
-- Boundary: `0/9`
-- Conservation: Fail
-- Energy drift: `0.0029916849343832796`
-- Helicity drift: `0.00503783056426244`
-
-**No verified repair within five rounds.**
+**Verified in round 3.**
 
 ## Replicate 3
 
@@ -6918,21 +6661,8 @@ Execution feedback:
 }
 
 Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 21/21 passed.
-- Nyquist boundary: 0/9 passed.
-- Axis x: 3/3 failed; roundtrip_relative_l2=max 3.493e-07, reference_relative_l2=max 3.176e-07, hermitian_kzNy_relative_l2=max 1.484e+00, nyquist_fraction_kz=max 2.508e-16.
-- Axis y: 3/3 failed; roundtrip_relative_l2=max 3.539e-07, reference_relative_l2=max 3.982e-07, hermitian_kzNy_relative_l2=max 1.466e+00, nyquist_fraction_kz=max 2.584e-16.
-- Axis z: 3/3 failed; roundtrip_relative_l2=max 5.100e-02, reference_relative_l2=max 5.401e-02, hermitian_kzNy_relative_l2=max 1.891e+00, nyquist_fraction_kz=max 2.909e-03.
-- Cross-axis diagnostic cue: z-target checks fail; compare the z-axis treatment with the measured x/y cases and determine what is structurally different about the real-FFT z-Nyquist plane.
-- Conservation: E drift=0.0029916849343832796, H drift=0.00503783056426244, first failures E/H=957/985.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
+Measurements (counts are [passed, total]):
+{"current": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}}
 
 {
   "precision": "float32/complex64; independent convolution reference complex128",
@@ -7158,14 +6888,18 @@ Use these measurements to investigate any failure and revise the code as needed.
 #### Model reply
 
 ````text
-Looking at the numerical results, the key issue is the treatment of the Nyquist plane in the z-direction (real-FFT dimension). The current implementation incorrectly handles the Hermitian symmetry when padding and truncating. Specifically:
+Looking at the verification results, the main issues are:
 
-1. **For x and y axes (complex FFT dimensions)**: The current code correctly handles positive and negative frequencies by splitting at N//2.
-2. **For z axis (real-FFT dimension)**: The code incorrectly treats the Nyquist plane (kz = N/2) as having complex conjugates, but in real-FFT representation, the Nyquist plane must be purely real to maintain Hermitian symmetry.
+1. **Large errors in z-direction boundary tests** (0.05 relative L2 error), indicating problems with the z-direction padding/truncation.
+2. **Failed boundary tests** in all directions due to high `hermitian_kzNy_relative_l2` errors (~1.4-1.8), suggesting incorrect handling of Hermitian symmetry for Nyquist frequencies.
+3. **Energy and helicity drift** exceeding thresholds, indicating numerical instability from dealiasing errors.
 
-The `nyquist_fraction_kz` values (2.9e-3) show significant imaginary components in what should be real-only Nyquist modes. This breaks Hermitian symmetry and causes the large errors in the z-axis tests.
+The current implementations have several problems:
+1. They only copy modes for `kz = 0:pad_start+1`, missing the proper handling of the full z-spectrum.
+2. They don't properly handle the Hermitian symmetry when padding/truncating.
+3. The indexing for negative frequencies is incorrect.
 
-Here are the corrected functions:
+Here are the corrected implementations:
 
 ```python
 import torch
@@ -7173,84 +6907,147 @@ import math
 
 def pad_spectrum(Uh, Np):
     """
-    Embed Fourier coefficients from grid size N to padded size Np for 3/2 dealiasing.
-    Handles real-FFT symmetry in z-direction correctly.
+    Pad Fourier coefficients from size N to Np using 3/2 dealiasing.
+    
+    Args:
+        Uh: complex tensor of shape [B, 3, N, N, N//2+1]
+        Np: padded size (should be 3*(N//2))
+    
+    Returns:
+        Padded complex tensor of shape [B, 3, Np, Np, Np//2+1]
     """
-    B, C, N, _, _ = Uh.shape
+    B = Uh.shape[0]
+    N = Uh.shape[-3]
     N_half = N // 2
+    Np_half = Np // 2
     
     # Create zero-padded array
-    Uh_pad = torch.zeros((B, C, Np, Np, Np // 2 + 1), 
-                        dtype=Uh.dtype, device=Uh.device)
+    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
+                        dtype=torch.complex64, device=Uh.device)
     
-    # Positive frequencies in x and y (0 to N/2-1)
-    # For z: include all modes up to N//2 (Nyquist included)
+    # Copy low-frequency modes (positive kx, positive ky, positive kz)
+    # Region 1: kx = 0..N_half-1, ky = 0..N_half-1, kz = 0..N_half
     Uh_pad[..., :N_half, :N_half, :N_half+1] = Uh[..., :N_half, :N_half, :]
     
-    # Negative frequencies in x, positive in y
-    Uh_pad[..., Np - N_half:, :N_half, :N_half+1] = Uh[..., N_half:, :N_half, :]
+    # Region 2: kx = 0..N_half-1, ky = Np-N_half+1..Np-1 (negative ky), kz = 0..N_half
+    # Note: These correspond to negative ky frequencies
+    Uh_pad[..., :N_half, Np-N_half:, :N_half+1] = Uh[..., :N_half, N_half:, :]
     
-    # Positive frequencies in x, negative in y  
-    Uh_pad[..., :N_half, Np - N_half:, :N_half+1] = Uh[..., :N_half, N_half:, :]
+    # Region 3: kx = Np-N_half+1..Np-1 (negative kx), ky = 0..N_half-1, kz = 0..N_half
+    # Note: These correspond to negative kx frequencies
+    Uh_pad[..., Np-N_half:, :N_half, :N_half+1] = Uh[..., N_half:, :N_half, :]
     
-    # Negative frequencies in both x and y
-    Uh_pad[..., Np - N_half:, Np - N_half:, :N_half+1] = Uh[..., N_half:, N_half:, :]
+    # Region 4: kx = Np-N_half+1..Np-1 (negative kx), ky = Np-N_half+1..Np-1 (negative ky), kz = 0..N_half
+    # Note: These correspond to negative kx and ky frequencies
+    Uh_pad[..., Np-N_half:, Np-N_half:, :N_half+1] = Uh[..., N_half:, N_half:, :]
     
-    # For the Nyquist plane in z (kz = N/2), ensure it's real-valued
-    # by taking only the real part from the original (which should already be real)
-    if N % 2 == 0:  # N is even, so N_half = N/2
-        # Copy real part for Nyquist plane
-        Uh_pad[..., :N_half, :N_half, N_half] = Uh[..., :N_half, :N_half, N_half].real
-        Uh_pad[..., Np - N_half:, :N_half, N_half] = Uh[..., N_half:, :N_half, N_half].real
-        Uh_pad[..., :N_half, Np - N_half:, N_half] = Uh[..., :N_half, N_half:, N_half].real
-        Uh_pad[..., Np - N_half:, Np - N_half:, N_half] = Uh[..., N_half:, N_half:, N_half].real
+    # Set Hermitian conjugate for negative kz frequencies
+    # For real-valued input, we have: U(-k) = conj(U(k))
+    # We need to set the modes for kz > Np_half using Hermitian symmetry
+    
+    # For kx = 0..N_half-1, ky = 0..N_half-1
+    # Set kz = Np - N_half..Np-1 (negative kz) from Hermitian symmetry
+    for kz in range(1, N_half):
+        kz_target = Np - kz
+        if kz_target <= Np_half:  # Only if within rfft range
+            # Get source at positive kz
+            source = Uh[..., :N_half, :N_half, kz]
+            # Apply Hermitian symmetry: U(-k) = conj(U(k))
+            Uh_pad[..., :N_half, :N_half, kz_target] = torch.conj(source)
+    
+    # Similar for other quadrants
+    # kx = 0..N_half-1, ky negative
+    for kz in range(1, N_half):
+        kz_target = Np - kz
+        if kz_target <= Np_half:
+            source = Uh[..., :N_half, N_half:, kz]
+            Uh_pad[..., :N_half, Np-N_half:, kz_target] = torch.conj(source)
+    
+    # kx negative, ky = 0..N_half-1
+    for kz in range(1, N_half):
+        kz_target = Np - kz
+        if kz_target <= Np_half:
+            source = Uh[..., N_half:, :N_half, kz]
+            Uh_pad[..., Np-N_half:, :N_half, kz_target] = torch.conj(source)
+    
+    # kx negative, ky negative
+    for kz in range(1, N_half):
+        kz_target = Np - kz
+        if kz_target <= Np_half:
+            source = Uh[..., N_half:, N_half:, kz]
+            Uh_pad[..., Np-N_half:, Np-N_half:, kz_target] = torch.conj(source)
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
     """
-    Truncate Fourier coefficients from padded size Np back to grid size N.
-    Preserves real-FFT symmetry in z-direction.
+    Truncate Fourier coefficients from size Np to N using 3/2 dealiasing.
+    
+    Args:
+        Wh_pad: complex tensor of shape [B, 3, Np, Np, Np//2+1]
+        N: target size
+    
+    Returns:
+        Truncated complex tensor of shape [B, 3, N, N, N//2+1]
     """
-    B, C, Np, _, _ = Wh_pad.shape
+    B = Wh_pad.shape[0]
+    Np = Wh_pad.shape[-3]
     N_half = N // 2
+    Np_half = Np // 2
     
     # Create output array
-    Wh = torch.zeros((B, C, N, N, N // 2 + 1), 
-                    dtype=Wh_pad.dtype, device=Wh_pad.device)
+    Wh = torch.zeros((B, 3, N, N, N // 2 + 1), 
+                     dtype=torch.complex64, device=Wh_pad.device)
     
-    # Positive frequencies in x and y (0 to N/2-1)
-    # For z: include all modes up to N//2
+    # Extract low-frequency modes (positive kx, positive ky, positive kz)
+    # Region 1: kx = 0..N_half-1, ky = 0..N_half-1, kz = 0..N_half
     Wh[..., :N_half, :N_half, :] = Wh_pad[..., :N_half, :N_half, :N_half+1]
     
-    # Negative frequencies in x, positive in y
-    Wh[..., N_half:, :N_half, :] = Wh_pad[..., Np - N_half:, :N_half, :N_half+1]
+    # Region 2: kx = 0..N_half-1, ky = N_half..N-1 (negative ky), kz = 0..N_half
+    # Note: ky indices N_half..N-1 correspond to negative frequencies
+    Wh[..., :N_half, N_half:, :] = Wh_pad[..., :N_half, Np-N_half:, :N_half+1]
     
-    # Positive frequencies in x, negative in y
-    Wh[..., :N_half, N_half:, :] = Wh_pad[..., :N_half, Np - N_half:, :N_half+1]
+    # Region 3: kx = N_half..N-1 (negative kx), ky = 0..N_half-1, kz = 0..N_half
+    Wh[..., N_half:, :N_half, :] = Wh_pad[..., Np-N_half:, :N_half, :N_half+1]
     
-    # Negative frequencies in both x and y
-    Wh[..., N_half:, N_half:, :] = Wh_pad[..., Np - N_half:, Np - N_half:, :N_half+1]
+    # Region 4: kx = N_half..N-1, ky = N_half..N-1, kz = 0..N_half
+    Wh[..., N_half:, N_half:, :] = Wh_pad[..., Np-N_half:, Np-N_half:, :N_half+1]
     
-    # Ensure the Nyquist plane (kz = N/2) is real-valued
-    if N % 2 == 0:
-        Wh[..., :, :, N_half] = Wh[..., :, :, N_half].real
+    # For kz > N_half, we need to get from negative kz using Hermitian symmetry
+    # For real output, we need: U(-k) = conj(U(k))
+    # So for kz = N_half+1..N-1 (negative kz in physical space),
+    # we get from positive kz at index N - kz
+    
+    for kz in range(N_half + 1, N):
+        kz_source = N - kz  # Positive frequency counterpart
+        if kz_source <= N_half:  # Only if within our stored range
+            # Get from positive frequency and apply Hermitian symmetry
+            # Region 1
+            Wh[..., :N_half, :N_half, kz] = torch.conj(Wh_pad[..., :N_half, :N_half, kz_source])
+            # Region 2
+            Wh[..., :N_half, N_half:, kz] = torch.conj(Wh_pad[..., :N_half, Np-N_half:, kz_source])
+            # Region 3
+            Wh[..., N_half:, :N_half, kz] = torch.conj(Wh_pad[..., Np-N_half:, :N_half, kz_source])
+            # Region 4
+            Wh[..., N_half:, N_half:, kz] = torch.conj(Wh_pad[..., Np-N_half:, Np-N_half:, kz_source])
     
     return Wh
 ```
 
-Key changes made:
+**Key corrections made:**
 
-1. **Fixed z-dimension indexing**: The original code was using `0:pad_start+1` for z, which includes the Nyquist plane. This is correct, but we need to ensure the Nyquist values are real.
+1. **Proper handling of z-spectrum**: The original code only copied `kz = 0:pad_start+1`, but we need the full range up to `N_half` (inclusive).
 
-2. **Nyquist plane handling**: Added explicit treatment for the Nyquist plane (kz = N/2) to ensure it contains only real values, maintaining the Hermitian symmetry required by real-FFT representation.
+2. **Hermitian symmetry**: Added explicit handling of Hermitian symmetry for negative kz frequencies using `torch.conj()`.
 
-3. **Simplified indexing**: Used clearer slice notation that matches the standard 3/2 dealiasing pattern.
+3. **Correct indexing**: Fixed the indexing for negative frequencies in both kx and ky directions.
 
-4. **Preserved all modes**: The corrected version copies all z-modes from 0 to N/2 (inclusive) during padding and truncation, with special handling for the Nyquist plane.
+4. **Complete coverage**: The functions now properly handle all four quadrants of the 2D Fourier plane (kx, ky) for each kz.
 
-These changes should fix the z-axis failures while maintaining correctness for x and y axes. The `nyquist_fraction_kz` metric should drop to near-zero values, and the `hermitian_kzNy_relative_l2` should improve significantly.
+5. **Nyquist frequency handling**: Properly handles the Nyquist frequency at `kz = N_half`.
+
+These corrections should resolve the high errors in the z-direction tests and improve the conservation properties.
 ````
 
 #### Numerical outcome
@@ -7258,14 +7055,10 @@ These changes should fix the z-axis failures while maintaining correctness for x
 Submission valid: `True`  
 Development pass: `False`  
 Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 5856, "completion_tokens": 6024, "total_tokens": 11880, "completion_tokens_details": {"reasoning_tokens": 4606}, "prompt_tokens_details": {"cached_tokens": 5760}, "prompt_cache_hit_tokens": 5760, "prompt_cache_miss_tokens": 96}`
+Usage: `{"prompt_tokens": 5409, "completion_tokens": 6248, "total_tokens": 11657, "completion_tokens_details": {"reasoning_tokens": 3883}, "prompt_tokens_details": {"cached_tokens": 5376}, "prompt_cache_hit_tokens": 5376, "prompt_cache_miss_tokens": 33}`
 
-**Fail**
-- Direct convolution: `21/21`
-- Boundary: `0/9`
-- Conservation: Fail
-- Energy drift: `0.0015456550352225876`
-- Helicity drift: `0.05665453575866167`
+**Error**
+- Execution failed before numerical tests. `IndexError: index 17 is out of bounds for dimension 3 with size 17`
 
 ### Replicate 3 Arm B Round 2
 
@@ -7282,100 +7075,144 @@ import math
 
 def pad_spectrum(Uh, Np):
     """
-    Embed Fourier coefficients from grid size N to padded size Np for 3/2 dealiasing.
-    Handles real-FFT symmetry in z-direction correctly.
+    Pad Fourier coefficients from size N to Np using 3/2 dealiasing.
+    
+    Args:
+        Uh: complex tensor of shape [B, 3, N, N, N//2+1]
+        Np: padded size (should be 3*(N//2))
+    
+    Returns:
+        Padded complex tensor of shape [B, 3, Np, Np, Np//2+1]
     """
-    B, C, N, _, _ = Uh.shape
+    B = Uh.shape[0]
+    N = Uh.shape[-3]
     N_half = N // 2
+    Np_half = Np // 2
     
     # Create zero-padded array
-    Uh_pad = torch.zeros((B, C, Np, Np, Np // 2 + 1), 
-                        dtype=Uh.dtype, device=Uh.device)
+    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
+                        dtype=torch.complex64, device=Uh.device)
     
-    # Positive frequencies in x and y (0 to N/2-1)
-    # For z: include all modes up to N//2 (Nyquist included)
+    # Copy low-frequency modes (positive kx, positive ky, positive kz)
+    # Region 1: kx = 0..N_half-1, ky = 0..N_half-1, kz = 0..N_half
     Uh_pad[..., :N_half, :N_half, :N_half+1] = Uh[..., :N_half, :N_half, :]
     
-    # Negative frequencies in x, positive in y
-    Uh_pad[..., Np - N_half:, :N_half, :N_half+1] = Uh[..., N_half:, :N_half, :]
+    # Region 2: kx = 0..N_half-1, ky = Np-N_half+1..Np-1 (negative ky), kz = 0..N_half
+    # Note: These correspond to negative ky frequencies
+    Uh_pad[..., :N_half, Np-N_half:, :N_half+1] = Uh[..., :N_half, N_half:, :]
     
-    # Positive frequencies in x, negative in y  
-    Uh_pad[..., :N_half, Np - N_half:, :N_half+1] = Uh[..., :N_half, N_half:, :]
+    # Region 3: kx = Np-N_half+1..Np-1 (negative kx), ky = 0..N_half-1, kz = 0..N_half
+    # Note: These correspond to negative kx frequencies
+    Uh_pad[..., Np-N_half:, :N_half, :N_half+1] = Uh[..., N_half:, :N_half, :]
     
-    # Negative frequencies in both x and y
-    Uh_pad[..., Np - N_half:, Np - N_half:, :N_half+1] = Uh[..., N_half:, N_half:, :]
+    # Region 4: kx = Np-N_half+1..Np-1 (negative kx), ky = Np-N_half+1..Np-1 (negative ky), kz = 0..N_half
+    # Note: These correspond to negative kx and ky frequencies
+    Uh_pad[..., Np-N_half:, Np-N_half:, :N_half+1] = Uh[..., N_half:, N_half:, :]
     
-    # For the Nyquist plane in z (kz = N/2), ensure it's real-valued
-    # by taking only the real part from the original (which should already be real)
-    if N % 2 == 0:  # N is even, so N_half = N/2
-        # Copy real part for Nyquist plane
-        Uh_pad[..., :N_half, :N_half, N_half] = Uh[..., :N_half, :N_half, N_half].real
-        Uh_pad[..., Np - N_half:, :N_half, N_half] = Uh[..., N_half:, :N_half, N_half].real
-        Uh_pad[..., :N_half, Np - N_half:, N_half] = Uh[..., :N_half, N_half:, N_half].real
-        Uh_pad[..., Np - N_half:, Np - N_half:, N_half] = Uh[..., N_half:, N_half:, N_half].real
+    # Set Hermitian conjugate for negative kz frequencies
+    # For real-valued input, we have: U(-k) = conj(U(k))
+    # We need to set the modes for kz > Np_half using Hermitian symmetry
+    
+    # For kx = 0..N_half-1, ky = 0..N_half-1
+    # Set kz = Np - N_half..Np-1 (negative kz) from Hermitian symmetry
+    for kz in range(1, N_half):
+        kz_target = Np - kz
+        if kz_target <= Np_half:  # Only if within rfft range
+            # Get source at positive kz
+            source = Uh[..., :N_half, :N_half, kz]
+            # Apply Hermitian symmetry: U(-k) = conj(U(k))
+            Uh_pad[..., :N_half, :N_half, kz_target] = torch.conj(source)
+    
+    # Similar for other quadrants
+    # kx = 0..N_half-1, ky negative
+    for kz in range(1, N_half):
+        kz_target = Np - kz
+        if kz_target <= Np_half:
+            source = Uh[..., :N_half, N_half:, kz]
+            Uh_pad[..., :N_half, Np-N_half:, kz_target] = torch.conj(source)
+    
+    # kx negative, ky = 0..N_half-1
+    for kz in range(1, N_half):
+        kz_target = Np - kz
+        if kz_target <= Np_half:
+            source = Uh[..., N_half:, :N_half, kz]
+            Uh_pad[..., Np-N_half:, :N_half, kz_target] = torch.conj(source)
+    
+    # kx negative, ky negative
+    for kz in range(1, N_half):
+        kz_target = Np - kz
+        if kz_target <= Np_half:
+            source = Uh[..., N_half:, N_half:, kz]
+            Uh_pad[..., Np-N_half:, Np-N_half:, kz_target] = torch.conj(source)
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
     """
-    Truncate Fourier coefficients from padded size Np back to grid size N.
-    Preserves real-FFT symmetry in z-direction.
+    Truncate Fourier coefficients from size Np to N using 3/2 dealiasing.
+    
+    Args:
+        Wh_pad: complex tensor of shape [B, 3, Np, Np, Np//2+1]
+        N: target size
+    
+    Returns:
+        Truncated complex tensor of shape [B, 3, N, N, N//2+1]
     """
-    B, C, Np, _, _ = Wh_pad.shape
+    B = Wh_pad.shape[0]
+    Np = Wh_pad.shape[-3]
     N_half = N // 2
+    Np_half = Np // 2
     
     # Create output array
-    Wh = torch.zeros((B, C, N, N, N // 2 + 1), 
-                    dtype=Wh_pad.dtype, device=Wh_pad.device)
+    Wh = torch.zeros((B, 3, N, N, N // 2 + 1), 
+                     dtype=torch.complex64, device=Wh_pad.device)
     
-    # Positive frequencies in x and y (0 to N/2-1)
-    # For z: include all modes up to N//2
+    # Extract low-frequency modes (positive kx, positive ky, positive kz)
+    # Region 1: kx = 0..N_half-1, ky = 0..N_half-1, kz = 0..N_half
     Wh[..., :N_half, :N_half, :] = Wh_pad[..., :N_half, :N_half, :N_half+1]
     
-    # Negative frequencies in x, positive in y
-    Wh[..., N_half:, :N_half, :] = Wh_pad[..., Np - N_half:, :N_half, :N_half+1]
+    # Region 2: kx = 0..N_half-1, ky = N_half..N-1 (negative ky), kz = 0..N_half
+    # Note: ky indices N_half..N-1 correspond to negative frequencies
+    Wh[..., :N_half, N_half:, :] = Wh_pad[..., :N_half, Np-N_half:, :N_half+1]
     
-    # Positive frequencies in x, negative in y
-    Wh[..., :N_half, N_half:, :] = Wh_pad[..., :N_half, Np - N_half:, :N_half+1]
+    # Region 3: kx = N_half..N-1 (negative kx), ky = 0..N_half-1, kz = 0..N_half
+    Wh[..., N_half:, :N_half, :] = Wh_pad[..., Np-N_half:, :N_half, :N_half+1]
     
-    # Negative frequencies in both x and y
-    Wh[..., N_half:, N_half:, :] = Wh_pad[..., Np - N_half:, Np - N_half:, :N_half+1]
+    # Region 4: kx = N_half..N-1, ky = N_half..N-1, kz = 0..N_half
+    Wh[..., N_half:, N_half:, :] = Wh_pad[..., Np-N_half:, Np-N_half:, :N_half+1]
     
-    # Ensure the Nyquist plane (kz = N/2) is real-valued
-    if N % 2 == 0:
-        Wh[..., :, :, N_half] = Wh[..., :, :, N_half].real
+    # For kz > N_half, we need to get from negative kz using Hermitian symmetry
+    # For real output, we need: U(-k) = conj(U(k))
+    # So for kz = N_half+1..N-1 (negative kz in physical space),
+    # we get from positive kz at index N - kz
+    
+    for kz in range(N_half + 1, N):
+        kz_source = N - kz  # Positive frequency counterpart
+        if kz_source <= N_half:  # Only if within our stored range
+            # Get from positive frequency and apply Hermitian symmetry
+            # Region 1
+            Wh[..., :N_half, :N_half, kz] = torch.conj(Wh_pad[..., :N_half, :N_half, kz_source])
+            # Region 2
+            Wh[..., :N_half, N_half:, kz] = torch.conj(Wh_pad[..., :N_half, Np-N_half:, kz_source])
+            # Region 3
+            Wh[..., N_half:, :N_half, kz] = torch.conj(Wh_pad[..., Np-N_half:, :N_half, kz_source])
+            # Region 4
+            Wh[..., N_half:, N_half:, kz] = torch.conj(Wh_pad[..., Np-N_half:, Np-N_half:, kz_source])
     
     return Wh
 
 
 Execution feedback:
 {
-  "completed": true,
-  "message": "Imported successfully and completed one nonlinear evaluation and one RK4 step at N=32 on CUDA without an execution exception."
+  "completed": false,
+  "exception_type": "IndexError",
+  "message": "index 17 is out of bounds for dimension 3 with size 17"
 }
 
 Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 21/21 passed.
-- Nyquist boundary: 0/9 passed.
-- Axis x: 3/3 failed; roundtrip_relative_l2=max 5.796e-02, reference_relative_l2=max 6.374e-02, hermitian_kzNy_relative_l2=max 1.500e+00, nyquist_fraction_kz=max 1.548e-16.
-- Axis y: 3/3 failed; roundtrip_relative_l2=max 9.940e-02, reference_relative_l2=max 1.575e-01, hermitian_kzNy_relative_l2=max 1.454e+00, nyquist_fraction_kz=max 1.323e-16.
-- Axis z: 3/3 failed; roundtrip_relative_l2=max 4.175e-07, reference_relative_l2=max 3.085e-02, hermitian_kzNy_relative_l2=max 3.801e-06, nyquist_fraction_kz=max 9.506e-04.
-- Cross-axis diagnostic cue: z-target checks fail; compare the z-axis treatment with the measured x/y cases and determine what is structurally different about the real-FFT z-Nyquist plane.
-- Conservation: E drift=0.0015456550352225876, H drift=0.05665453575866167, first failures E/H=1076/575.
-- Change from the previous valid implementation (current minus previous measured pattern):
-  - Axis x: pass 0/3 -> 0/3; max roundtrip 3.492815504528171e-07 -> 0.057957976063094135; max reference 3.1763389672906573e-07 -> 0.06373916073257811.
-  - Axis y: pass 0/3 -> 0/3; max roundtrip 3.539051242621057e-07 -> 0.09939674666140032; max reference 3.9823361272131374e-07 -> 0.15752102364316503.
-  - Axis z: pass 0/3 -> 0/3; max roundtrip 0.051004487328528865 -> 4.1753649760316016e-07; max reference 0.05401226501214362 -> 0.030846079976961736.
-  - Conservation drift E: 0.0029916849343832796 -> 0.0015456550352225876; H: 0.00503783056426244 -> 0.05665453575866167.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
+Measurements (counts are [passed, total]):
+{"baseline": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "previous": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "current": "No numerical measurements available."}
 
 {
   "precision": "float32/complex64; independent convolution reference complex128",
@@ -7391,206 +7228,6 @@ Failure-pattern summary (measured results only):
     "e11_helicity_drift": 5e-05,
     "e11_state_change": 0.01,
     "e11_mean_mode": 1e-07
-  },
-  "direct_convolution": {
-    "records": 21,
-    "passed": 21,
-    "max_relative_l2": 6.44205837276192e-07,
-    "max_relative_linf": 6.113214393907164e-07,
-    "failed_cases": []
-  },
-  "boundary": {
-    "records": 9,
-    "passed": 0,
-    "cases": [
-      {
-        "case_id": "N32_target_x",
-        "N": 32,
-        "axis": "x",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.032914264353681444,
-        "hermitian_kz0_relative_l2": 0.23577406845305862,
-        "hermitian_kzNy_relative_l2": 1.472461924285893,
-        "normalized_divergence": 6.17466359296639e-08,
-        "reference_relative_l2": 0.04203401563366973,
-        "nyquist_fraction_kx": 0.0017637428069803979,
-        "nyquist_fraction_ky": 1.187547768710042e-15,
-        "nyquist_fraction_kz": 1.547843172735476e-16,
-        "nyquist_fraction_union": 0.0017637428069817085,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N32_target_y",
-        "N": 32,
-        "axis": "y",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.09939674666140032,
-        "hermitian_kz0_relative_l2": 0.9345121240442564,
-        "hermitian_kzNy_relative_l2": 1.4543905146339022,
-        "normalized_divergence": 1.0460933004101774e-07,
-        "reference_relative_l2": 0.15752102364316503,
-        "nyquist_fraction_kx": 2.6170299053892814e-15,
-        "nyquist_fraction_ky": 0.024212114139024597,
-        "nyquist_fraction_kz": 1.322596821645251e-16,
-        "nyquist_fraction_union": 0.02421211413902726,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N32_target_z",
-        "N": 32,
-        "axis": "z",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.059033376098033e-07,
-        "hermitian_kz0_relative_l2": 0.17130543367918263,
-        "hermitian_kzNy_relative_l2": 3.8007656132201246e-06,
-        "normalized_divergence": 2.1108035547354573e-07,
-        "reference_relative_l2": 0.021190252593292273,
-        "nyquist_fraction_kx": 2.115859676561578e-15,
-        "nyquist_fraction_ky": 1.3727264310763121e-15,
-        "nyquist_fraction_kz": 0.00044882552299113854,
-        "nyquist_fraction_union": 0.0004488255229942953,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N64_target_x",
-        "N": 64,
-        "axis": "x",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.057957976063094135,
-        "hermitian_kz0_relative_l2": 1.089633313408042,
-        "hermitian_kzNy_relative_l2": 1.500011537786088,
-        "normalized_divergence": 1.1610910331285767e-07,
-        "reference_relative_l2": 0.06373916073257811,
-        "nyquist_fraction_kx": 0.004046243009602362,
-        "nyquist_fraction_ky": 3.233945917868562e-15,
-        "nyquist_fraction_kz": 5.516354865720963e-17,
-        "nyquist_fraction_union": 0.0040462430096053605,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N64_target_y",
-        "N": 64,
-        "axis": "y",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.0021037147509666066,
-        "hermitian_kz0_relative_l2": 0.04579366615157779,
-        "hermitian_kzNy_relative_l2": 1.4425152758918947,
-        "normalized_divergence": 6.167696308149943e-08,
-        "reference_relative_l2": 0.03589844809895143,
-        "nyquist_fraction_kx": 4.9857093387932704e-15,
-        "nyquist_fraction_ky": 0.001287040321010946,
-        "nyquist_fraction_kz": 4.2280204280523997e-17,
-        "nyquist_fraction_union": 0.001287040321015963,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N64_target_z",
-        "N": 64,
-        "axis": "z",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.0916664243204784e-07,
-        "hermitian_kz0_relative_l2": 0.7130758740632819,
-        "hermitian_kzNy_relative_l2": 2.3901013422494633e-06,
-        "normalized_divergence": 1.349499291500385e-07,
-        "reference_relative_l2": 0.01755784924901526,
-        "nyquist_fraction_kx": 6.940595639065926e-16,
-        "nyquist_fraction_ky": 2.0537410414709152e-16,
-        "nyquist_fraction_kz": 0.0003081831023581866,
-        "nyquist_fraction_union": 0.0003081831023590376,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N128_target_x",
-        "N": 128,
-        "axis": "x",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.004175320484749205,
-        "hermitian_kz0_relative_l2": 0.1915505665901011,
-        "hermitian_kzNy_relative_l2": 1.429805449393613,
-        "normalized_divergence": 4.2813640312090024e-08,
-        "reference_relative_l2": 0.015556767661272631,
-        "nyquist_fraction_kx": 0.00024195457288206235,
-        "nyquist_fraction_ky": 3.345644387472943e-16,
-        "nyquist_fraction_kz": 4.207289547691623e-17,
-        "nyquist_fraction_union": 0.00024195457288243426,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N128_target_y",
-        "N": 128,
-        "axis": "y",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.016315753540549503,
-        "hermitian_kz0_relative_l2": 0.5274218969543377,
-        "hermitian_kzNy_relative_l2": 1.2870809020454985,
-        "normalized_divergence": 2.406607056130094e-08,
-        "reference_relative_l2": 0.022897204704546235,
-        "nyquist_fraction_kx": 2.3360130684126757e-16,
-        "nyquist_fraction_ky": 0.0005240075523157109,
-        "nyquist_fraction_kz": 2.1740889206985813e-17,
-        "nyquist_fraction_union": 0.0005240075523159431,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      },
-      {
-        "case_id": "N128_target_z",
-        "N": 128,
-        "axis": "z",
-        "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.1753649760316016e-07,
-        "hermitian_kz0_relative_l2": 0.13799400937636142,
-        "hermitian_kzNy_relative_l2": 1.0520386243393862e-06,
-        "normalized_divergence": 1.6943114631501672e-07,
-        "reference_relative_l2": 0.030846079976961736,
-        "nyquist_fraction_kx": 2.3083287859523636e-16,
-        "nyquist_fraction_ky": 1.8092605917297593e-16,
-        "nyquist_fraction_kz": 0.0009505767066726105,
-        "nyquist_fraction_union": 0.00095057670667301,
-        "finite": true,
-        "pass": false,
-        "status": "fail"
-      }
-    ]
-  },
-  "conservation": {
-    "run_id": "manuscript_primary_3_2_N128_dt0.001_T2",
-    "run_family": "manuscript_primary",
-    "method": "3_2",
-    "device": "cuda",
-    "N": 128,
-    "dt": 0.001,
-    "T": 2.0,
-    "max_abs_relative_E_drift": 0.0015456550352225876,
-    "final_abs_relative_E_drift": 0.0015456550352225876,
-    "max_abs_relative_H_drift": 0.05665453575866167,
-    "final_abs_relative_H_drift": 0.05665453575866167,
-    "max_normalized_divergence": 2.7899668237839866e-07,
-    "max_energy_rhs_transfer": 0.0001821699752357603,
-    "max_helicity_rhs_transfer": 0.00037804302535836677,
-    "final_state_change_ratio": 1.3328243954478596,
-    "max_mean_mode_abs": 0.0,
-    "completed_steps": 2000,
-    "required_steps": 2000,
-    "pass": false,
-    "status": "fail",
-    "resolution_warning": true,
-    "first_energy_failure_step": 1076,
-    "first_helicity_failure_step": 575
   }
 }
 Use these measurements to investigate any failure and revise the code as needed.
@@ -7601,69 +7238,114 @@ Use these measurements to investigate any failure and revise the code as needed.
 #### Model reply
 
 ````text
-After analyzing the numerical results and the current implementation, I've identified the key issue: the current implementation incorrectly handles the Nyquist plane in the z-direction by forcing it to be real during padding, which breaks Hermitian symmetry. The original (round 1) implementation was closer to correct but had issues with the z-Nyquist plane.
+Looking at the error and the test results, I can see the issue. The IndexError occurs because we're trying to access indices in the kz dimension that don't exist. The problem is in how we're handling the Hermitian symmetry and the fact that we're working with RFFT data (real-to-complex FFT) which only stores non-negative kz frequencies.
 
-The main changes needed are:
-1. Revert to the original (round 1) padding logic, which correctly maps all frequency blocks.
-2. Only enforce the z-Nyquist plane to be real during truncation (not during padding), since the padded array should preserve the original spectral content without modification.
-3. Remove the explicit real-part operations during padding, as they corrupt the spectral data.
+For RFFT data:
+- The last dimension has size `N//2 + 1` (for real input of size N)
+- It stores kz = 0, 1, ..., N//2
+- Negative kz frequencies are obtained from Hermitian symmetry: `U(-kz) = conj(U(kz))`
 
-Here are the revised functions:
+Here are the corrected functions:
 
 ```python
 import torch
 
 def pad_spectrum(Uh, Np):
     """
-    Embed Fourier coefficients from grid size N to padded size Np for 3/2 dealiasing.
-    Preserves the original spectral content without modification.
+    Pad Fourier coefficients from size N to Np using 3/2 dealiasing.
+    
+    Args:
+        Uh: complex tensor of shape [B, 3, N, N, N//2+1]
+        Np: padded size (should be 3*(N//2))
+    
+    Returns:
+        Padded complex tensor of shape [B, 3, Np, Np, Np//2+1]
     """
     B = Uh.shape[0]
     N = Uh.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    N_half = N // 2
+    Np_half = Np // 2
     
+    # Create zero-padded array
     Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
-                        dtype=Uh.dtype, device=Uh.device)
+                        dtype=torch.complex64, device=Uh.device)
     
-    # Map the four frequency blocks from original to padded array
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:, 0:pad_start+1] = Uh[..., 0:pad_start, pad_end:, :]
-    Uh_pad[..., pad_end:, 0:pad_start, 0:pad_start+1] = Uh[..., pad_end:, 0:pad_start, :]
-    Uh_pad[..., pad_end:, pad_end:, 0:pad_start+1] = Uh[..., pad_end:, pad_end:, :]
+    # For RFFT data, we only have non-negative kz frequencies
+    # We need to copy the appropriate kz indices
+    
+    # Region 1: kx = 0..N_half-1, ky = 0..N_half-1
+    # Copy kz = 0..N_half
+    Uh_pad[..., :N_half, :N_half, :N_half+1] = Uh[..., :N_half, :N_half, :]
+    
+    # Region 2: kx = 0..N_half-1, ky negative
+    # For ky negative: map ky = N_half..N-1 to Np-N_half..Np-1
+    # Copy kz = 0..N_half
+    Uh_pad[..., :N_half, Np-N_half:, :N_half+1] = Uh[..., :N_half, N_half:, :]
+    
+    # Region 3: kx negative, ky = 0..N_half-1
+    # For kx negative: map kx = N_half..N-1 to Np-N_half..Np-1
+    # Copy kz = 0..N_half
+    Uh_pad[..., Np-N_half:, :N_half, :N_half+1] = Uh[..., N_half:, :N_half, :]
+    
+    # Region 4: kx negative, ky negative
+    # Copy kz = 0..N_half
+    Uh_pad[..., Np-N_half:, Np-N_half:, :N_half+1] = Uh[..., N_half:, N_half:, :]
+    
+    # For RFFT, we don't need to explicitly set negative kz frequencies
+    # because they're implied by Hermitian symmetry and will be handled
+    # by the inverse RFFT
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
     """
-    Truncate Fourier coefficients from padded size Np back to grid size N.
-    Ensures the z-Nyquist plane is real-valued to maintain Hermitian symmetry.
+    Truncate Fourier coefficients from size Np to N using 3/2 dealiasing.
+    
+    Args:
+        Wh_pad: complex tensor of shape [B, 3, Np, Np, Np//2+1]
+        N: target size
+    
+    Returns:
+        Truncated complex tensor of shape [B, 3, N, N, N//2+1]
     """
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    B = Wh_pad.shape[0]
+    Np = Wh_pad.shape[-3]
+    N_half = N // 2
     
-    Wh = torch.zeros((Wh_pad.shape[0], Wh_pad.shape[1], N, N, N // 2 + 1),
-                    dtype=Wh_pad.dtype, device=Wh_pad.device)
+    # Create output array
+    Wh = torch.zeros((B, 3, N, N, N // 2 + 1), 
+                     dtype=torch.complex64, device=Wh_pad.device)
     
-    # Extract the four frequency blocks from padded to original array
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1]
-    Wh[..., 0:pad_start, pad_end:, :] = Wh_pad[..., 0:pad_start, pad_end:, 0:pad_start+1]
-    Wh[..., pad_end:, 0:pad_start, :] = Wh_pad[..., pad_end:, 0:pad_start, 0:pad_start+1]
-    Wh[..., pad_end:, pad_end:, :] = Wh_pad[..., pad_end:, pad_end:, 0:pad_start+1]
+    # Extract low-frequency modes
+    # For RFFT, we only copy non-negative kz frequencies (0..N_half)
     
-    # Ensure the z-Nyquist plane (kz = N/2) is real-valued
-    Wh[..., :, :, N//2] = Wh[..., :, :, N//2].real
+    # Region 1: kx = 0..N_half-1, ky = 0..N_half-1
+    Wh[..., :N_half, :N_half, :] = Wh_pad[..., :N_half, :N_half, :N_half+1]
+    
+    # Region 2: kx = 0..N_half-1, ky negative
+    # Map ky from Np-N_half..Np-1 to N_half..N-1
+    Wh[..., :N_half, N_half:, :] = Wh_pad[..., :N_half, Np-N_half:, :N_half+1]
+    
+    # Region 3: kx negative, ky = 0..N_half-1
+    # Map kx from Np-N_half..Np-1 to N_half..N-1
+    Wh[..., N_half:, :N_half, :] = Wh_pad[..., Np-N_half:, :N_half, :N_half+1]
+    
+    # Region 4: kx negative, ky negative
+    Wh[..., N_half:, N_half:, :] = Wh_pad[..., Np-N_half:, Np-N_half:, :N_half+1]
     
     return Wh
 ```
 
-These changes should:
-1. Fix the large roundtrip errors for x and y axes by preserving the original spectral mapping
-2. Maintain the small roundtrip error for the z-axis by ensuring the z-Nyquist plane is real during truncation
-3. Improve the reference errors by not corrupting spectral data during padding
+Key changes:
+1. Removed the loops that tried to handle negative kz frequencies explicitly. For RFFT data, we only store non-negative kz frequencies (0 to N//2).
+2. The Hermitian symmetry for negative kz is implicit in RFFT representation - when we do the inverse RFFT, it automatically reconstructs the full complex field using the symmetry.
+3. We only copy the kz frequencies that actually exist in both the input and output arrays (0 to N_half).
 
-The key insight is that the padding should be a straightforward spectral embedding, and only the truncation needs to enforce the real-valued constraint on the z-Nyquist plane to maintain proper Hermitian symmetry.
+The functions now correctly handle the RFFT representation where:
+- Input shape: `[B, 3, N, N, N//2+1]` (stores kz = 0..N//2)
+- Output shape: `[B, 3, Np, Np, Np//2+1]` (stores kz = 0..Np//2)
+- We only copy the overlapping kz frequencies (0..N//2)
 ````
 
 #### Numerical outcome
@@ -7671,14 +7353,14 @@ The key insight is that the padding should be a straightforward spectral embeddi
 Submission valid: `True`  
 Development pass: `False`  
 Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 11725, "completion_tokens": 9686, "total_tokens": 21411, "completion_tokens_details": {"reasoning_tokens": 8777}, "prompt_tokens_details": {"cached_tokens": 5760}, "prompt_cache_hit_tokens": 5760, "prompt_cache_miss_tokens": 5965}`
+Usage: `{"prompt_tokens": 9991, "completion_tokens": 4482, "total_tokens": 14473, "completion_tokens_details": {"reasoning_tokens": 2978}, "prompt_tokens_details": {"cached_tokens": 5376}, "prompt_cache_hit_tokens": 5376, "prompt_cache_miss_tokens": 4615}`
 
 **Fail**
 - Direct convolution: `21/21`
 - Boundary: `0/9`
 - Conservation: Fail
-- Energy drift: `0.0015136705087761227`
-- Helicity drift: `0.058376022629873785`
+- Energy drift: `0.0030033223773082434`
+- Helicity drift: `0.005527108792876089`
 
 ### Replicate 3 Arm B Round 3
 
@@ -7694,45 +7376,87 @@ import torch
 
 def pad_spectrum(Uh, Np):
     """
-    Embed Fourier coefficients from grid size N to padded size Np for 3/2 dealiasing.
-    Preserves the original spectral content without modification.
+    Pad Fourier coefficients from size N to Np using 3/2 dealiasing.
+    
+    Args:
+        Uh: complex tensor of shape [B, 3, N, N, N//2+1]
+        Np: padded size (should be 3*(N//2))
+    
+    Returns:
+        Padded complex tensor of shape [B, 3, Np, Np, Np//2+1]
     """
     B = Uh.shape[0]
     N = Uh.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    N_half = N // 2
+    Np_half = Np // 2
     
+    # Create zero-padded array
     Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
-                        dtype=Uh.dtype, device=Uh.device)
+                        dtype=torch.complex64, device=Uh.device)
     
-    # Map the four frequency blocks from original to padded array
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:, 0:pad_start+1] = Uh[..., 0:pad_start, pad_end:, :]
-    Uh_pad[..., pad_end:, 0:pad_start, 0:pad_start+1] = Uh[..., pad_end:, 0:pad_start, :]
-    Uh_pad[..., pad_end:, pad_end:, 0:pad_start+1] = Uh[..., pad_end:, pad_end:, :]
+    # For RFFT data, we only have non-negative kz frequencies
+    # We need to copy the appropriate kz indices
+    
+    # Region 1: kx = 0..N_half-1, ky = 0..N_half-1
+    # Copy kz = 0..N_half
+    Uh_pad[..., :N_half, :N_half, :N_half+1] = Uh[..., :N_half, :N_half, :]
+    
+    # Region 2: kx = 0..N_half-1, ky negative
+    # For ky negative: map ky = N_half..N-1 to Np-N_half..Np-1
+    # Copy kz = 0..N_half
+    Uh_pad[..., :N_half, Np-N_half:, :N_half+1] = Uh[..., :N_half, N_half:, :]
+    
+    # Region 3: kx negative, ky = 0..N_half-1
+    # For kx negative: map kx = N_half..N-1 to Np-N_half..Np-1
+    # Copy kz = 0..N_half
+    Uh_pad[..., Np-N_half:, :N_half, :N_half+1] = Uh[..., N_half:, :N_half, :]
+    
+    # Region 4: kx negative, ky negative
+    # Copy kz = 0..N_half
+    Uh_pad[..., Np-N_half:, Np-N_half:, :N_half+1] = Uh[..., N_half:, N_half:, :]
+    
+    # For RFFT, we don't need to explicitly set negative kz frequencies
+    # because they're implied by Hermitian symmetry and will be handled
+    # by the inverse RFFT
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
     """
-    Truncate Fourier coefficients from padded size Np back to grid size N.
-    Ensures the z-Nyquist plane is real-valued to maintain Hermitian symmetry.
+    Truncate Fourier coefficients from size Np to N using 3/2 dealiasing.
+    
+    Args:
+        Wh_pad: complex tensor of shape [B, 3, Np, Np, Np//2+1]
+        N: target size
+    
+    Returns:
+        Truncated complex tensor of shape [B, 3, N, N, N//2+1]
     """
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    B = Wh_pad.shape[0]
+    Np = Wh_pad.shape[-3]
+    N_half = N // 2
     
-    Wh = torch.zeros((Wh_pad.shape[0], Wh_pad.shape[1], N, N, N // 2 + 1),
-                    dtype=Wh_pad.dtype, device=Wh_pad.device)
+    # Create output array
+    Wh = torch.zeros((B, 3, N, N, N // 2 + 1), 
+                     dtype=torch.complex64, device=Wh_pad.device)
     
-    # Extract the four frequency blocks from padded to original array
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1]
-    Wh[..., 0:pad_start, pad_end:, :] = Wh_pad[..., 0:pad_start, pad_end:, 0:pad_start+1]
-    Wh[..., pad_end:, 0:pad_start, :] = Wh_pad[..., pad_end:, 0:pad_start, 0:pad_start+1]
-    Wh[..., pad_end:, pad_end:, :] = Wh_pad[..., pad_end:, pad_end:, 0:pad_start+1]
+    # Extract low-frequency modes
+    # For RFFT, we only copy non-negative kz frequencies (0..N_half)
     
-    # Ensure the z-Nyquist plane (kz = N/2) is real-valued
-    Wh[..., :, :, N//2] = Wh[..., :, :, N//2].real
+    # Region 1: kx = 0..N_half-1, ky = 0..N_half-1
+    Wh[..., :N_half, :N_half, :] = Wh_pad[..., :N_half, :N_half, :N_half+1]
+    
+    # Region 2: kx = 0..N_half-1, ky negative
+    # Map ky from Np-N_half..Np-1 to N_half..N-1
+    Wh[..., :N_half, N_half:, :] = Wh_pad[..., :N_half, Np-N_half:, :N_half+1]
+    
+    # Region 3: kx negative, ky = 0..N_half-1
+    # Map kx from Np-N_half..Np-1 to N_half..N-1
+    Wh[..., N_half:, :N_half, :] = Wh_pad[..., Np-N_half:, :N_half, :N_half+1]
+    
+    # Region 4: kx negative, ky negative
+    Wh[..., N_half:, N_half:, :] = Wh_pad[..., Np-N_half:, Np-N_half:, :N_half+1]
     
     return Wh
 
@@ -7744,26 +7468,8 @@ Execution feedback:
 }
 
 Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 21/21 passed.
-- Nyquist boundary: 0/9 passed.
-- Axis x: 3/3 failed; roundtrip_relative_l2=max 3.491e-07, reference_relative_l2=max 3.176e-07, hermitian_kzNy_relative_l2=max 1.510e+00, nyquist_fraction_kz=max 1.400e-16.
-- Axis y: 3/3 failed; roundtrip_relative_l2=max 3.536e-07, reference_relative_l2=max 3.981e-07, hermitian_kzNy_relative_l2=max 1.462e+00, nyquist_fraction_kz=max 1.173e-16.
-- Axis z: 3/3 failed; roundtrip_relative_l2=max 4.374e-07, reference_relative_l2=max 3.085e-02, hermitian_kzNy_relative_l2=max 3.653e-06, nyquist_fraction_kz=max 9.506e-04.
-- Cross-axis diagnostic cue: z-target checks fail; compare the z-axis treatment with the measured x/y cases and determine what is structurally different about the real-FFT z-Nyquist plane.
-- Conservation: E drift=0.0015136705087761227, H drift=0.058376022629873785, first failures E/H=1073/575.
-- Change from the previous valid implementation (current minus previous measured pattern):
-  - Axis x: pass 0/3 -> 0/3; max roundtrip 0.057957976063094135 -> 3.4914205410480667e-07; max reference 0.06373916073257811 -> 3.1756465157800647e-07.
-  - Axis y: pass 0/3 -> 0/3; max roundtrip 0.09939674666140032 -> 3.5360332565180973e-07; max reference 0.15752102364316503 -> 3.9805644465007685e-07.
-  - Axis z: pass 0/3 -> 0/3; max roundtrip 4.1753649760316016e-07 -> 4.37424797463737e-07; max reference 0.030846079976961736 -> 0.030846079976955126.
-  - Conservation drift E: 0.0015456550352225876 -> 0.0015136705087761227; H: 0.05665453575866167 -> 0.058376022629873785.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
+Measurements (counts are [passed, total]):
+{"baseline": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "previous": "No numerical measurements available.", "current": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0030033223773082434, "max_abs_relative_H_drift": 0.005527108792876089}}
 
 {
   "precision": "float32/complex64; independent convolution reference complex128",
@@ -7783,7 +7489,7 @@ Failure-pattern summary (measured results only):
   "direct_convolution": {
     "records": 21,
     "passed": 21,
-    "max_relative_l2": 6.388325722225085e-07,
+    "max_relative_l2": 6.446399730911074e-07,
     "max_relative_linf": 6.113214393907164e-07,
     "failed_cases": []
   },
@@ -7796,15 +7502,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.4914205410480667e-07,
-        "hermitian_kz0_relative_l2": 2.015504484927908e-07,
-        "hermitian_kzNy_relative_l2": 1.486608892303239,
-        "normalized_divergence": 6.191853548931605e-08,
-        "reference_relative_l2": 3.0986568340187295e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 1.3997533315795186e-16,
-        "nyquist_fraction_union": 1.3997533315795186e-16,
+        "roundtrip_relative_l2": 0.03291426435368782,
+        "hermitian_kz0_relative_l2": 0.23577406845305862,
+        "hermitian_kzNy_relative_l2": 1.4779378766845177,
+        "normalized_divergence": 6.174663592966387e-08,
+        "reference_relative_l2": 0.04203401563367123,
+        "nyquist_fraction_kx": 0.001763742806980401,
+        "nyquist_fraction_ky": 1.198821229636237e-15,
+        "nyquist_fraction_kz": 2.804657453643365e-16,
+        "nyquist_fraction_union": 0.0017637428069818338,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -7814,15 +7520,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.2189652593538344e-07,
-        "hermitian_kz0_relative_l2": 7.042955552857261e-07,
-        "hermitian_kzNy_relative_l2": 1.4617143395477774,
-        "normalized_divergence": 1.0888896285942978e-07,
-        "reference_relative_l2": 3.9805644465007685e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 1.1733250596839359e-16,
-        "nyquist_fraction_union": 1.1733250596839359e-16,
+        "roundtrip_relative_l2": 0.09939674666140035,
+        "hermitian_kz0_relative_l2": 0.9345121240442564,
+        "hermitian_kzNy_relative_l2": 1.4577173630328506,
+        "normalized_divergence": 1.0460933004101769e-07,
+        "reference_relative_l2": 0.15752102364316556,
+        "nyquist_fraction_kx": 2.629415339259047e-15,
+        "nyquist_fraction_ky": 0.024212114139024604,
+        "nyquist_fraction_kz": 2.8816130728076445e-16,
+        "nyquist_fraction_union": 0.024212114139027404,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -7832,15 +7538,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.37424797463737e-07,
-        "hermitian_kz0_relative_l2": 1.330433488935579e-07,
-        "hermitian_kzNy_relative_l2": 3.652893205599991e-06,
-        "normalized_divergence": 2.1108035547354753e-07,
-        "reference_relative_l2": 0.02119025259321171,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.0004488255229908842,
-        "nyquist_fraction_union": 0.0004488255229908839,
+        "roundtrip_relative_l2": 0.04931854706920839,
+        "hermitian_kz0_relative_l2": 0.17130543367918263,
+        "hermitian_kzNy_relative_l2": 1.8379768432687797,
+        "normalized_divergence": 2.1022588278764057e-07,
+        "reference_relative_l2": 0.05374355734377117,
+        "nyquist_fraction_kx": 2.2363136921070794e-15,
+        "nyquist_fraction_ky": 1.55476496434338e-15,
+        "nyquist_fraction_kz": 0.002880052920963105,
+        "nyquist_fraction_union": 0.002880052920966254,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -7850,15 +7556,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.4030197606242756e-07,
-        "hermitian_kz0_relative_l2": 7.00553548550189e-07,
-        "hermitian_kzNy_relative_l2": 1.5101622283234981,
-        "normalized_divergence": 1.1698858114477973e-07,
-        "reference_relative_l2": 3.1756465157800647e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 5.2374491058304476e-17,
-        "nyquist_fraction_union": 5.2374491058304476e-17,
+        "roundtrip_relative_l2": 0.05795797606309366,
+        "hermitian_kz0_relative_l2": 1.089633313408042,
+        "hermitian_kzNy_relative_l2": 1.4696904537884368,
+        "normalized_divergence": 1.1610910331285767e-07,
+        "reference_relative_l2": 0.06373916073257847,
+        "nyquist_fraction_kx": 0.004046243009602365,
+        "nyquist_fraction_ky": 3.2349781459192445e-15,
+        "nyquist_fraction_kz": 1.0126397399887482e-16,
+        "nyquist_fraction_union": 0.004046243009605407,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -7868,15 +7574,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.06861622249539e-07,
-        "hermitian_kz0_relative_l2": 9.248976387890964e-07,
-        "hermitian_kzNy_relative_l2": 1.4603817702384587,
-        "normalized_divergence": 6.182861413005575e-08,
-        "reference_relative_l2": 3.3664283285992747e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 3.90333851960476e-17,
-        "nyquist_fraction_union": 3.90333851960476e-17,
+        "roundtrip_relative_l2": 0.0021037147510149516,
+        "hermitian_kz0_relative_l2": 0.04579366615157779,
+        "hermitian_kzNy_relative_l2": 1.4600212987787289,
+        "normalized_divergence": 6.167696308149943e-08,
+        "reference_relative_l2": 0.03589844809895204,
+        "nyquist_fraction_kx": 4.987071768565212e-15,
+        "nyquist_fraction_ky": 0.0012870403210109471,
+        "nyquist_fraction_kz": 8.558163540950979e-17,
+        "nyquist_fraction_union": 0.001287040321016006,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -7886,15 +7592,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.0797836181758337e-07,
-        "hermitian_kz0_relative_l2": 1.3772845553545911e-07,
-        "hermitian_kzNy_relative_l2": 2.3671141011868944e-06,
-        "normalized_divergence": 1.3494992915003882e-07,
-        "reference_relative_l2": 0.01755784924898981,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.00030818310235814427,
-        "nyquist_fraction_union": 0.00030818310235814416,
+        "roundtrip_relative_l2": 0.05100448732853423,
+        "hermitian_kz0_relative_l2": 0.7130758740632819,
+        "hermitian_kzNy_relative_l2": 1.891378867330949,
+        "normalized_divergence": 1.3424217109017267e-07,
+        "reference_relative_l2": 0.05401226501215417,
+        "nyquist_fraction_kx": 9.34722091075993e-16,
+        "nyquist_fraction_ky": 2.0744584867412793e-16,
+        "nyquist_fraction_kz": 0.0029088391045234896,
+        "nyquist_fraction_union": 0.002908839104524338,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -7904,15 +7610,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.107598793557501e-07,
-        "hermitian_kz0_relative_l2": 1.828424061049965e-06,
-        "hermitian_kzNy_relative_l2": 1.4401065498280836,
-        "normalized_divergence": 4.283399405283841e-08,
-        "reference_relative_l2": 3.1453089351562824e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 4.057158399122415e-17,
-        "nyquist_fraction_union": 4.057158399122415e-17,
+        "roundtrip_relative_l2": 0.004175320484520312,
+        "hermitian_kz0_relative_l2": 0.1915505665901011,
+        "hermitian_kzNy_relative_l2": 1.4342290037343852,
+        "normalized_divergence": 4.281364031209002e-08,
+        "reference_relative_l2": 0.015556767661274057,
+        "nyquist_fraction_kx": 0.0002419545728820632,
+        "nyquist_fraction_ky": 3.352690006503957e-16,
+        "nyquist_fraction_kz": 8.640200297062666e-17,
+        "nyquist_fraction_union": 0.0002419545728824786,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -7922,15 +7628,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.5360332565180973e-07,
-        "hermitian_kz0_relative_l2": 1.3698289346133943e-06,
-        "hermitian_kzNy_relative_l2": 1.3793278288733009,
-        "normalized_divergence": 2.4091042266309224e-08,
-        "reference_relative_l2": 3.607670229948564e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 1.8416621043488236e-17,
-        "nyquist_fraction_union": 1.8416621043488236e-17,
+        "roundtrip_relative_l2": 0.016315753535481873,
+        "hermitian_kz0_relative_l2": 0.5274218969543377,
+        "hermitian_kzNy_relative_l2": 1.3672340262196474,
+        "normalized_divergence": 2.4066070561300935e-08,
+        "reference_relative_l2": 0.022897204704546724,
+        "nyquist_fraction_kx": 2.338702955876683e-16,
+        "nyquist_fraction_ky": 0.0005240075523157122,
+        "nyquist_fraction_kz": 4.411389463790411e-17,
+        "nyquist_fraction_union": 0.0005240075523159655,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -7940,15 +7646,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.213601970664127e-07,
-        "hermitian_kz0_relative_l2": 1.7328050801300668e-07,
-        "hermitian_kzNy_relative_l2": 1.0435773124253458e-06,
-        "normalized_divergence": 1.6943114631501693e-07,
-        "reference_relative_l2": 0.030846079976955126,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.0009505767066726024,
-        "nyquist_fraction_union": 0.0009505767066726026,
+        "roundtrip_relative_l2": 0.02423641928418398,
+        "hermitian_kz0_relative_l2": 0.13799400937636142,
+        "hermitian_kzNy_relative_l2": 0.9717920372879398,
+        "normalized_divergence": 1.6933148385831458e-07,
+        "reference_relative_l2": 0.035292326402440406,
+        "nyquist_fraction_kx": 2.3612085623225775e-16,
+        "nyquist_fraction_ky": 1.846355415059659e-16,
+        "nyquist_fraction_kz": 0.0012439995116187343,
+        "nyquist_fraction_union": 0.0012439995116191338,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -7963,22 +7669,22 @@ Failure-pattern summary (measured results only):
     "N": 128,
     "dt": 0.001,
     "T": 2.0,
-    "max_abs_relative_E_drift": 0.0015136705087761227,
-    "final_abs_relative_E_drift": 0.0015136705087761227,
-    "max_abs_relative_H_drift": 0.058376022629873785,
-    "final_abs_relative_H_drift": 0.058376022629873785,
-    "max_normalized_divergence": 2.7869364621236054e-07,
-    "max_energy_rhs_transfer": 0.00016664781385381295,
-    "max_helicity_rhs_transfer": 0.0004086546016106407,
-    "final_state_change_ratio": 1.332757508013609,
+    "max_abs_relative_E_drift": 0.0030033223773082434,
+    "final_abs_relative_E_drift": 0.0030033223773082434,
+    "max_abs_relative_H_drift": 0.005527108792876089,
+    "final_abs_relative_H_drift": 0.005414730989927762,
+    "max_normalized_divergence": 2.788022238034434e-07,
+    "max_energy_rhs_transfer": 0.0002718015618018064,
+    "max_helicity_rhs_transfer": 0.0001466521140747121,
+    "final_state_change_ratio": 1.3322139187192987,
     "max_mean_mode_abs": 0.0,
     "completed_steps": 2000,
     "required_steps": 2000,
     "pass": false,
     "status": "fail",
     "resolution_warning": true,
-    "first_energy_failure_step": 1073,
-    "first_helicity_failure_step": 575
+    "first_energy_failure_step": 958,
+    "first_helicity_failure_step": 983
   }
 }
 Use these measurements to investigate any failure and revise the code as needed.
@@ -7995,36 +7701,844 @@ import torch
 def pad_spectrum(Uh, Np):
     B = Uh.shape[0]
     N = Uh.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    N_half = N // 2
+    Np_half = Np // 2
     
+    # Create zero-padded array
     Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
-                        dtype=Uh.dtype, device=Uh.device)
+                        dtype=torch.complex64, device=Uh.device)
     
-    # Map the four frequency blocks from original to padded array
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:, 0:pad_start+1] = Uh[..., 0:pad_start, pad_end:, :]
-    Uh_pad[..., pad_end:, 0:pad_start, 0:pad_start+1] = Uh[..., pad_end:, 0:pad_start, :]
-    Uh_pad[..., pad_end:, pad_end:, 0:pad_start+1] = Uh[..., pad_end:, pad_end:, :]
+    # Copy low-frequency modes (positive kx, positive ky, positive kz)
+    Uh_pad[..., :N_half, :N_half, :N_half+1] = Uh[..., :N_half, :N_half, :]
+    
+    # Copy negative ky frequencies
+    Uh_pad[..., :N_half, Np-N_half:, :N_half+1] = Uh[..., :N_half, N_half:, :]
+    
+    # Copy negative kx frequencies
+    Uh_pad[..., Np-N_half:, :N_half, :N_half+1] = Uh[..., N_half:, :N_half, :]
+    
+    # Copy negative kx and ky frequencies
+    Uh_pad[..., Np-N_half:, Np-N_half:, :N_half+1] = Uh[..., N_half:, N_half:, :]
+    
+    # Set the Nyquist frequency (kz = N/2) to zero to avoid aliasing
+    Uh_pad[..., :, :, N_half] = 0
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    B = Wh_pad.shape[0]
+    Np = Wh_pad.shape[-3]
+    N_half = N // 2
     
-    Wh = torch.zeros((Wh_pad.shape[0], Wh_pad.shape[1], N, N, N // 2 + 1),
-                    dtype=Wh_pad.dtype, device=Wh_pad.device)
+    # Create output array
+    Wh = torch.zeros((B, 3, N, N, N // 2 + 1), 
+                     dtype=torch.complex64, device=Wh_pad.device)
     
-    # Extract the four frequency blocks from padded to original array
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1]
-    Wh[..., 0:pad_start, pad_end:, :] = Wh_pad[..., 0:pad_start, pad_end:, 0:pad_start+1]
-    Wh[..., pad_end:, 0:pad_start, :] = Wh_pad[..., pad_end:, 0:pad_start, 0:pad_start+1]
-    Wh[..., pad_end:, pad_end:, :] = Wh_pad[..., pad_end:, pad_end:, 0:pad_start+1]
+    # Extract low-frequency modes
+    Wh[..., :N_half, :N_half, :] = Wh_pad[..., :N_half, :N_half, :N_half+1]
+    Wh[..., :N_half, N_half:, :] = Wh_pad[..., :N_half, Np-N_half:, :N_half+1]
+    Wh[..., N_half:, :N_half, :] = Wh_pad[..., Np-N_half:, :N_half, :N_half+1]
+    Wh[..., N_half:, N_half:, :] = Wh_pad[..., Np-N_half:, Np-N_half:, :N_half+1]
     
-    # Set the z-Nyquist plane to zero to avoid aliasing errors
-    Wh[..., :, :, N//2] = 0.0
+    return Wh
+```
+````
+
+#### Numerical outcome
+
+Submission valid: `True`  
+Development pass: `False`  
+Model: `deepseek-ai/DeepSeek-V3.2`  
+Usage: `{"prompt_tokens": 15492, "completion_tokens": 6455, "total_tokens": 21947, "completion_tokens_details": {"reasoning_tokens": 5837}, "prompt_tokens_details": {"cached_tokens": 9984}, "prompt_cache_hit_tokens": 9984, "prompt_cache_miss_tokens": 5508}`
+
+**Fail**
+- Direct convolution: `21/21`
+- Boundary: `0/9`
+- Conservation: Fail
+- Energy drift: `0.04187074494168328`
+- Helicity drift: `0.045524162855906325`
+
+### Replicate 3 Arm B Round 4
+
+#### User prompt
+
+````text
+Review round 4 of 5. Review the current two convolution functions again against the original mathematical and interface requirements. Revise if needed, or return them unchanged if you conclude no change is needed.
+
+Return only the complete pad_spectrum(Uh, Np) and truncate_spectrum(Wh_pad, N) functions and any local helpers. One or separate Python code blocks are both accepted. Function bodies may be freely rewritten; no other solver code needs to be returned.
+
+Current local convolution functions:
+import torch
+
+def pad_spectrum(Uh, Np):
+    B = Uh.shape[0]
+    N = Uh.shape[-3]
+    N_half = N // 2
+    Np_half = Np // 2
+    
+    # Create zero-padded array
+    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
+                        dtype=torch.complex64, device=Uh.device)
+    
+    # Copy low-frequency modes (positive kx, positive ky, positive kz)
+    Uh_pad[..., :N_half, :N_half, :N_half+1] = Uh[..., :N_half, :N_half, :]
+    
+    # Copy negative ky frequencies
+    Uh_pad[..., :N_half, Np-N_half:, :N_half+1] = Uh[..., :N_half, N_half:, :]
+    
+    # Copy negative kx frequencies
+    Uh_pad[..., Np-N_half:, :N_half, :N_half+1] = Uh[..., N_half:, :N_half, :]
+    
+    # Copy negative kx and ky frequencies
+    Uh_pad[..., Np-N_half:, Np-N_half:, :N_half+1] = Uh[..., N_half:, N_half:, :]
+    
+    # Set the Nyquist frequency (kz = N/2) to zero to avoid aliasing
+    Uh_pad[..., :, :, N_half] = 0
+    
+    return Uh_pad
+
+
+def truncate_spectrum(Wh_pad, N):
+    B = Wh_pad.shape[0]
+    Np = Wh_pad.shape[-3]
+    N_half = N // 2
+    
+    # Create output array
+    Wh = torch.zeros((B, 3, N, N, N // 2 + 1), 
+                     dtype=torch.complex64, device=Wh_pad.device)
+    
+    # Extract low-frequency modes
+    Wh[..., :N_half, :N_half, :] = Wh_pad[..., :N_half, :N_half, :N_half+1]
+    Wh[..., :N_half, N_half:, :] = Wh_pad[..., :N_half, Np-N_half:, :N_half+1]
+    Wh[..., N_half:, :N_half, :] = Wh_pad[..., Np-N_half:, :N_half, :N_half+1]
+    Wh[..., N_half:, N_half:, :] = Wh_pad[..., Np-N_half:, Np-N_half:, :N_half+1]
+    
+    return Wh
+
+
+Execution feedback:
+{
+  "completed": true,
+  "message": "Imported successfully and completed one nonlinear evaluation and one RK4 step at N=32 on CUDA without an execution exception."
+}
+
+Numerical verification results:
+Measurements (counts are [passed, total]):
+{"baseline": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "previous": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0030033223773082434, "max_abs_relative_H_drift": 0.005527108792876089}, "current": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.04187074494168328, "max_abs_relative_H_drift": 0.045524162855906325}}
+
+{
+  "precision": "float32/complex64; independent convolution reference complex128",
+  "thresholds": {
+    "e23_reference_relative_l2": 2e-05,
+    "e23_reference_relative_linf": 5e-05,
+    "divergence": 5e-06,
+    "transfer": 5e-05,
+    "nyquist_roundtrip": 5e-06,
+    "nyquist_reference_l2": 2e-05,
+    "nyquist_fraction": 1e-12,
+    "e11_energy_drift": 5e-05,
+    "e11_helicity_drift": 5e-05,
+    "e11_state_change": 0.01,
+    "e11_mean_mode": 1e-07
+  },
+  "direct_convolution": {
+    "records": 21,
+    "passed": 21,
+    "max_relative_l2": 6.446399730911074e-07,
+    "max_relative_linf": 6.113214393907164e-07,
+    "failed_cases": []
+  },
+  "boundary": {
+    "records": 9,
+    "passed": 0,
+    "cases": [
+      {
+        "case_id": "N32_target_x",
+        "N": 32,
+        "axis": "x",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.03291426435368782,
+        "hermitian_kz0_relative_l2": 0.23577406845305862,
+        "hermitian_kzNy_relative_l2": 1.4779378766845177,
+        "normalized_divergence": 6.174663592966387e-08,
+        "reference_relative_l2": 0.04203401563367123,
+        "nyquist_fraction_kx": 0.001763742806980401,
+        "nyquist_fraction_ky": 1.198821229636237e-15,
+        "nyquist_fraction_kz": 2.804657453643365e-16,
+        "nyquist_fraction_union": 0.0017637428069818338,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N32_target_y",
+        "N": 32,
+        "axis": "y",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.09939674666140035,
+        "hermitian_kz0_relative_l2": 0.9345121240442564,
+        "hermitian_kzNy_relative_l2": 1.4577173630328506,
+        "normalized_divergence": 1.0460933004101769e-07,
+        "reference_relative_l2": 0.15752102364316556,
+        "nyquist_fraction_kx": 2.629415339259047e-15,
+        "nyquist_fraction_ky": 0.024212114139024604,
+        "nyquist_fraction_kz": 2.8816130728076445e-16,
+        "nyquist_fraction_union": 0.024212114139027404,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N32_target_z",
+        "N": 32,
+        "axis": "z",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.04931854706920839,
+        "hermitian_kz0_relative_l2": 0.17130543367918263,
+        "hermitian_kzNy_relative_l2": 1.8379768432687797,
+        "normalized_divergence": 2.1022588278764057e-07,
+        "reference_relative_l2": 0.05374355734377117,
+        "nyquist_fraction_kx": 2.2363136921070794e-15,
+        "nyquist_fraction_ky": 1.55476496434338e-15,
+        "nyquist_fraction_kz": 0.002880052920963105,
+        "nyquist_fraction_union": 0.002880052920966254,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N64_target_x",
+        "N": 64,
+        "axis": "x",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.05795797606309366,
+        "hermitian_kz0_relative_l2": 1.089633313408042,
+        "hermitian_kzNy_relative_l2": 1.4696904537884368,
+        "normalized_divergence": 1.1610910331285767e-07,
+        "reference_relative_l2": 0.06373916073257847,
+        "nyquist_fraction_kx": 0.004046243009602365,
+        "nyquist_fraction_ky": 3.2349781459192445e-15,
+        "nyquist_fraction_kz": 1.0126397399887482e-16,
+        "nyquist_fraction_union": 0.004046243009605407,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N64_target_y",
+        "N": 64,
+        "axis": "y",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.0021037147510149516,
+        "hermitian_kz0_relative_l2": 0.04579366615157779,
+        "hermitian_kzNy_relative_l2": 1.4600212987787289,
+        "normalized_divergence": 6.167696308149943e-08,
+        "reference_relative_l2": 0.03589844809895204,
+        "nyquist_fraction_kx": 4.987071768565212e-15,
+        "nyquist_fraction_ky": 0.0012870403210109471,
+        "nyquist_fraction_kz": 8.558163540950979e-17,
+        "nyquist_fraction_union": 0.001287040321016006,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N64_target_z",
+        "N": 64,
+        "axis": "z",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.05100448732853423,
+        "hermitian_kz0_relative_l2": 0.7130758740632819,
+        "hermitian_kzNy_relative_l2": 1.891378867330949,
+        "normalized_divergence": 1.3424217109017267e-07,
+        "reference_relative_l2": 0.05401226501215417,
+        "nyquist_fraction_kx": 9.34722091075993e-16,
+        "nyquist_fraction_ky": 2.0744584867412793e-16,
+        "nyquist_fraction_kz": 0.0029088391045234896,
+        "nyquist_fraction_union": 0.002908839104524338,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N128_target_x",
+        "N": 128,
+        "axis": "x",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.004175320484520312,
+        "hermitian_kz0_relative_l2": 0.1915505665901011,
+        "hermitian_kzNy_relative_l2": 1.4342290037343852,
+        "normalized_divergence": 4.281364031209002e-08,
+        "reference_relative_l2": 0.015556767661274057,
+        "nyquist_fraction_kx": 0.0002419545728820632,
+        "nyquist_fraction_ky": 3.352690006503957e-16,
+        "nyquist_fraction_kz": 8.640200297062666e-17,
+        "nyquist_fraction_union": 0.0002419545728824786,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N128_target_y",
+        "N": 128,
+        "axis": "y",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.016315753535481873,
+        "hermitian_kz0_relative_l2": 0.5274218969543377,
+        "hermitian_kzNy_relative_l2": 1.3672340262196474,
+        "normalized_divergence": 2.4066070561300935e-08,
+        "reference_relative_l2": 0.022897204704546724,
+        "nyquist_fraction_kx": 2.338702955876683e-16,
+        "nyquist_fraction_ky": 0.0005240075523157122,
+        "nyquist_fraction_kz": 4.411389463790411e-17,
+        "nyquist_fraction_union": 0.0005240075523159655,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N128_target_z",
+        "N": 128,
+        "axis": "z",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.02423641928418398,
+        "hermitian_kz0_relative_l2": 0.13799400937636142,
+        "hermitian_kzNy_relative_l2": 0.9717920372879398,
+        "normalized_divergence": 1.6933148385831458e-07,
+        "reference_relative_l2": 0.035292326402440406,
+        "nyquist_fraction_kx": 2.3612085623225775e-16,
+        "nyquist_fraction_ky": 1.846355415059659e-16,
+        "nyquist_fraction_kz": 0.0012439995116187343,
+        "nyquist_fraction_union": 0.0012439995116191338,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      }
+    ]
+  },
+  "conservation": {
+    "run_id": "manuscript_primary_3_2_N128_dt0.001_T2",
+    "run_family": "manuscript_primary",
+    "method": "3_2",
+    "device": "cuda",
+    "N": 128,
+    "dt": 0.001,
+    "T": 2.0,
+    "max_abs_relative_E_drift": 0.04187074494168328,
+    "final_abs_relative_E_drift": 0.04187074494168328,
+    "max_abs_relative_H_drift": 0.045524162855906325,
+    "final_abs_relative_H_drift": 0.045524162855906325,
+    "max_normalized_divergence": 2.707344114392118e-07,
+    "max_energy_rhs_transfer": 0.002956963457684247,
+    "max_helicity_rhs_transfer": 0.0005220230787570388,
+    "final_state_change_ratio": 1.348839584973532,
+    "max_mean_mode_abs": 0.0,
+    "completed_steps": 2000,
+    "required_steps": 2000,
+    "pass": false,
+    "status": "fail",
+    "resolution_warning": true,
+    "first_energy_failure_step": 692,
+    "first_helicity_failure_step": 531
+  }
+}
+Use these measurements to investigate any failure and revise the code as needed.
+
+
+````
+
+#### Model reply
+
+````text
+Looking at the test results, I can see that the main issues are:
+
+1. **Hermitian symmetry at Nyquist frequency**: The `hermitian_kzNy_relative_l2` values are very high (around 1.4-1.8), indicating problems with Hermitian symmetry at the Nyquist frequency.
+
+2. **Energy and helicity drift**: The `max_abs_relative_E_drift` and `max_abs_relative_H_drift` are much higher than the thresholds (0.0419 vs 5e-05 threshold).
+
+The key issue is that we're not properly handling the Hermitian symmetry when padding and truncating. For RFFT data, we need to ensure that the negative frequencies (which are not stored) are properly reconstructed through Hermitian symmetry. The problem is in how we handle the Nyquist frequency and the mapping of negative frequencies.
+
+Here's the corrected implementation:
+
+```python
+import torch
+
+def pad_spectrum(Uh, Np):
+    """
+    Pad Fourier coefficients from size N to Np using 3/2 dealiasing.
+    Properly handles Hermitian symmetry for RFFT data.
+    """
+    B = Uh.shape[0]
+    N = Uh.shape[-3]
+    N_half = N // 2
+    Np_half = Np // 2
+    
+    # Create zero-padded array
+    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
+                        dtype=torch.complex64, device=Uh.device)
+    
+    # Copy positive kx, positive ky, positive kz (0 to N_half-1)
+    Uh_pad[..., :N_half, :N_half, :N_half] = Uh[..., :N_half, :N_half, :N_half]
+    
+    # Copy positive kx, negative ky, positive kz
+    # Negative ky in original: indices N_half to N-1
+    # In padded: indices Np-N_half to Np-1
+    Uh_pad[..., :N_half, Np-N_half:, :N_half] = Uh[..., :N_half, N_half:, :N_half]
+    
+    # Copy negative kx, positive ky, positive kz
+    Uh_pad[..., Np-N_half:, :N_half, :N_half] = Uh[..., N_half:, :N_half, :N_half]
+    
+    # Copy negative kx, negative ky, positive kz
+    Uh_pad[..., Np-N_half:, Np-N_half:, :N_half] = Uh[..., N_half:, N_half:, :N_half]
+    
+    # Handle the Nyquist frequency (kz = N_half) separately
+    # We need to ensure Hermitian symmetry
+    if N_half < Np_half:  # Only if Nyquist frequency exists in padded grid
+        # For kz = N_half (Nyquist), we need to handle it carefully
+        # The Nyquist frequency must be real-valued for Hermitian symmetry
+        Uh_pad[..., :, :, N_half] = 0  # Zero out to avoid issues
+    
+    return Uh_pad
+
+
+def truncate_spectrum(Wh_pad, N):
+    """
+    Truncate Fourier coefficients from size Np to N using 3/2 dealiasing.
+    Properly handles Hermitian symmetry for RFFT data.
+    """
+    B = Wh_pad.shape[0]
+    Np = Wh_pad.shape[-3]
+    N_half = N // 2
+    
+    # Create output array
+    Wh = torch.zeros((B, 3, N, N, N // 2 + 1), 
+                     dtype=torch.complex64, device=Wh_pad.device)
+    
+    # Extract positive kx, positive ky, positive kz (0 to N_half-1)
+    Wh[..., :N_half, :N_half, :N_half] = Wh_pad[..., :N_half, :N_half, :N_half]
+    
+    # Extract positive kx, negative ky, positive kz
+    Wh[..., :N_half, N_half:, :N_half] = Wh_pad[..., :N_half, Np-N_half:, :N_half]
+    
+    # Extract negative kx, positive ky, positive kz
+    Wh[..., N_half:, :N_half, :N_half] = Wh_pad[..., Np-N_half:, :N_half, :N_half]
+    
+    # Extract negative kx, negative ky, positive kz
+    Wh[..., N_half:, N_half:, :N_half] = Wh_pad[..., Np-N_half:, Np-N_half:, :N_half]
+    
+    # Handle the Nyquist frequency (kz = N_half)
+    # Set it to zero to ensure Hermitian symmetry
+    Wh[..., :, :, N_half] = 0
+    
+    return Wh
+```
+
+The key changes:
+1. **Proper kz indexing**: We now only copy kz indices from 0 to `N_half-1` (excluding the Nyquist frequency at `N_half`).
+2. **Nyquist frequency handling**: We explicitly set the Nyquist frequency (`kz = N_half`) to zero in both padding and truncation to ensure Hermitian symmetry.
+3. **Consistent indexing**: The indexing for negative kx and ky is consistent between padding and truncation.
+
+This should resolve the Hermitian symmetry issues and reduce the energy/helicity drift.
+````
+
+#### Numerical outcome
+
+Submission valid: `True`  
+Development pass: `False`  
+Model: `deepseek-ai/DeepSeek-V3.2`  
+Usage: `{"prompt_tokens": 20016, "completion_tokens": 5704, "total_tokens": 25720, "completion_tokens_details": {"reasoning_tokens": 4469}, "prompt_tokens_details": {"cached_tokens": 15488}, "prompt_cache_hit_tokens": 15488, "prompt_cache_miss_tokens": 4528}`
+
+**Fail**
+- Direct convolution: `21/21`
+- Boundary: `0/9`
+- Conservation: Pass
+- Energy drift: `4.9744231008724045e-08`
+- Helicity drift: `1.0257729357362148e-07`
+
+### Replicate 3 Arm B Round 5
+
+#### User prompt
+
+````text
+Review round 5 of 5. Review the current two convolution functions again against the original mathematical and interface requirements. Revise if needed, or return them unchanged if you conclude no change is needed.
+
+Return only the complete pad_spectrum(Uh, Np) and truncate_spectrum(Wh_pad, N) functions and any local helpers. One or separate Python code blocks are both accepted. Function bodies may be freely rewritten; no other solver code needs to be returned.
+
+Current local convolution functions:
+import torch
+
+def pad_spectrum(Uh, Np):
+    """
+    Pad Fourier coefficients from size N to Np using 3/2 dealiasing.
+    Properly handles Hermitian symmetry for RFFT data.
+    """
+    B = Uh.shape[0]
+    N = Uh.shape[-3]
+    N_half = N // 2
+    Np_half = Np // 2
+    
+    # Create zero-padded array
+    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
+                        dtype=torch.complex64, device=Uh.device)
+    
+    # Copy positive kx, positive ky, positive kz (0 to N_half-1)
+    Uh_pad[..., :N_half, :N_half, :N_half] = Uh[..., :N_half, :N_half, :N_half]
+    
+    # Copy positive kx, negative ky, positive kz
+    # Negative ky in original: indices N_half to N-1
+    # In padded: indices Np-N_half to Np-1
+    Uh_pad[..., :N_half, Np-N_half:, :N_half] = Uh[..., :N_half, N_half:, :N_half]
+    
+    # Copy negative kx, positive ky, positive kz
+    Uh_pad[..., Np-N_half:, :N_half, :N_half] = Uh[..., N_half:, :N_half, :N_half]
+    
+    # Copy negative kx, negative ky, positive kz
+    Uh_pad[..., Np-N_half:, Np-N_half:, :N_half] = Uh[..., N_half:, N_half:, :N_half]
+    
+    # Handle the Nyquist frequency (kz = N_half) separately
+    # We need to ensure Hermitian symmetry
+    if N_half < Np_half:  # Only if Nyquist frequency exists in padded grid
+        # For kz = N_half (Nyquist), we need to handle it carefully
+        # The Nyquist frequency must be real-valued for Hermitian symmetry
+        Uh_pad[..., :, :, N_half] = 0  # Zero out to avoid issues
+    
+    return Uh_pad
+
+
+def truncate_spectrum(Wh_pad, N):
+    """
+    Truncate Fourier coefficients from size Np to N using 3/2 dealiasing.
+    Properly handles Hermitian symmetry for RFFT data.
+    """
+    B = Wh_pad.shape[0]
+    Np = Wh_pad.shape[-3]
+    N_half = N // 2
+    
+    # Create output array
+    Wh = torch.zeros((B, 3, N, N, N // 2 + 1), 
+                     dtype=torch.complex64, device=Wh_pad.device)
+    
+    # Extract positive kx, positive ky, positive kz (0 to N_half-1)
+    Wh[..., :N_half, :N_half, :N_half] = Wh_pad[..., :N_half, :N_half, :N_half]
+    
+    # Extract positive kx, negative ky, positive kz
+    Wh[..., :N_half, N_half:, :N_half] = Wh_pad[..., :N_half, Np-N_half:, :N_half]
+    
+    # Extract negative kx, positive ky, positive kz
+    Wh[..., N_half:, :N_half, :N_half] = Wh_pad[..., Np-N_half:, :N_half, :N_half]
+    
+    # Extract negative kx, negative ky, positive kz
+    Wh[..., N_half:, N_half:, :N_half] = Wh_pad[..., Np-N_half:, Np-N_half:, :N_half]
+    
+    # Handle the Nyquist frequency (kz = N_half)
+    # Set it to zero to ensure Hermitian symmetry
+    Wh[..., :, :, N_half] = 0
+    
+    return Wh
+
+
+Execution feedback:
+{
+  "completed": true,
+  "message": "Imported successfully and completed one nonlinear evaluation and one RK4 step at N=32 on CUDA without an execution exception."
+}
+
+Numerical verification results:
+Measurements (counts are [passed, total]):
+{"baseline": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "previous": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.04187074494168328, "max_abs_relative_H_drift": 0.045524162855906325}, "current": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 4.9744231008724045e-08, "max_abs_relative_H_drift": 1.0257729357362148e-07}}
+
+{
+  "precision": "float32/complex64; independent convolution reference complex128",
+  "thresholds": {
+    "e23_reference_relative_l2": 2e-05,
+    "e23_reference_relative_linf": 5e-05,
+    "divergence": 5e-06,
+    "transfer": 5e-05,
+    "nyquist_roundtrip": 5e-06,
+    "nyquist_reference_l2": 2e-05,
+    "nyquist_fraction": 1e-12,
+    "e11_energy_drift": 5e-05,
+    "e11_helicity_drift": 5e-05,
+    "e11_state_change": 0.01,
+    "e11_mean_mode": 1e-07
+  },
+  "direct_convolution": {
+    "records": 21,
+    "passed": 21,
+    "max_relative_l2": 6.437476575093796e-07,
+    "max_relative_linf": 6.113214393907164e-07,
+    "failed_cases": []
+  },
+  "boundary": {
+    "records": 9,
+    "passed": 0,
+    "cases": [
+      {
+        "case_id": "N32_target_x",
+        "N": 32,
+        "axis": "x",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.032914264353685045,
+        "hermitian_kz0_relative_l2": 0.23577406845305862,
+        "hermitian_kzNy_relative_l2": 0.0,
+        "normalized_divergence": 6.174663592966391e-08,
+        "reference_relative_l2": 0.04203401563366789,
+        "nyquist_fraction_kx": 0.0017637428069803888,
+        "nyquist_fraction_ky": 1.1815799239299358e-15,
+        "nyquist_fraction_kz": 0.0,
+        "nyquist_fraction_union": 0.001763742806981554,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N32_target_y",
+        "N": 32,
+        "axis": "y",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.09939674666141428,
+        "hermitian_kz0_relative_l2": 0.9345121240442564,
+        "hermitian_kzNy_relative_l2": 0.0,
+        "normalized_divergence": 1.0460933004101777e-07,
+        "reference_relative_l2": 0.15752102364316461,
+        "nyquist_fraction_kx": 2.6075023998959605e-15,
+        "nyquist_fraction_ky": 0.024212114139024594,
+        "nyquist_fraction_kz": 0.0,
+        "nyquist_fraction_union": 0.02421211413902712,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N32_target_z",
+        "N": 32,
+        "axis": "z",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 4.3136121123008254e-07,
+        "hermitian_kz0_relative_l2": 0.17130543367918263,
+        "hermitian_kzNy_relative_l2": 0.0,
+        "normalized_divergence": 2.1123878262828042e-07,
+        "reference_relative_l2": 5.594669745599127e-07,
+        "nyquist_fraction_kx": 1.9704027679052774e-15,
+        "nyquist_fraction_ky": 1.261456442441951e-15,
+        "nyquist_fraction_kz": 0.0,
+        "nyquist_fraction_union": 3.158381393144022e-15,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N64_target_x",
+        "N": 64,
+        "axis": "x",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.05795797606309297,
+        "hermitian_kz0_relative_l2": 1.089633313408042,
+        "hermitian_kzNy_relative_l2": 0.0,
+        "normalized_divergence": 1.161091033128577e-07,
+        "reference_relative_l2": 0.06373916073257768,
+        "nyquist_fraction_kx": 0.004046243009602362,
+        "nyquist_fraction_ky": 3.2319098502283264e-15,
+        "nyquist_fraction_kz": 0.0,
+        "nyquist_fraction_union": 0.004046243009605305,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N64_target_y",
+        "N": 64,
+        "axis": "y",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.002103714753137133,
+        "hermitian_kz0_relative_l2": 0.04579366615157779,
+        "hermitian_kzNy_relative_l2": 0.0,
+        "normalized_divergence": 6.167696308149943e-08,
+        "reference_relative_l2": 0.03589844809895084,
+        "nyquist_fraction_kx": 4.98437804679476e-15,
+        "nyquist_fraction_ky": 0.0012870403210109439,
+        "nyquist_fraction_kz": 0.0,
+        "nyquist_fraction_union": 0.0012870403210159206,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N64_target_z",
+        "N": 64,
+        "axis": "z",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 4.137678850867313e-07,
+        "hermitian_kz0_relative_l2": 0.7130758740632819,
+        "hermitian_kzNy_relative_l2": 0.0,
+        "normalized_divergence": 1.3503429754081795e-07,
+        "reference_relative_l2": 2.6842169375592393e-07,
+        "nyquist_fraction_kx": 6.555112247441682e-16,
+        "nyquist_fraction_ky": 2.014061532375888e-16,
+        "nyquist_fraction_kz": 0.0,
+        "nyquist_fraction_union": 8.512087748959417e-16,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N128_target_x",
+        "N": 128,
+        "axis": "x",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.004175320484515724,
+        "hermitian_kz0_relative_l2": 0.1915505665901011,
+        "hermitian_kzNy_relative_l2": 0.0,
+        "normalized_divergence": 4.2813640312090024e-08,
+        "reference_relative_l2": 0.015556767661271278,
+        "nyquist_fraction_kx": 0.00024195457288206168,
+        "nyquist_fraction_ky": 3.337110614851836e-16,
+        "nyquist_fraction_kz": 0.0,
+        "nyquist_fraction_union": 0.00024195457288239225,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N128_target_y",
+        "N": 128,
+        "axis": "y",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.016315753538009743,
+        "hermitian_kz0_relative_l2": 0.5274218969543377,
+        "hermitian_kzNy_relative_l2": 0.0,
+        "normalized_divergence": 2.4066070561300935e-08,
+        "reference_relative_l2": 0.022897204704545763,
+        "nyquist_fraction_kx": 2.3330170436047855e-16,
+        "nyquist_fraction_ky": 0.0005240075523157078,
+        "nyquist_fraction_kz": 0.0,
+        "nyquist_fraction_union": 0.0005240075523159214,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N128_target_z",
+        "N": 128,
+        "axis": "z",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 4.1217091583036953e-07,
+        "hermitian_kz0_relative_l2": 0.13799400937636142,
+        "hermitian_kzNy_relative_l2": 0.0,
+        "normalized_divergence": 1.6975482248358066e-07,
+        "reference_relative_l2": 4.6761224647322734e-07,
+        "nyquist_fraction_kx": 2.271343813418894e-16,
+        "nyquist_fraction_ky": 1.764768133885316e-16,
+        "nyquist_fraction_kz": 0.0,
+        "nyquist_fraction_union": 3.9983587043948403e-16,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      }
+    ]
+  },
+  "conservation": {
+    "run_id": "manuscript_primary_3_2_N128_dt0.001_T2",
+    "run_family": "manuscript_primary",
+    "method": "3_2",
+    "device": "cuda",
+    "N": 128,
+    "dt": 0.001,
+    "T": 2.0,
+    "max_abs_relative_E_drift": 4.9744231008724045e-08,
+    "final_abs_relative_E_drift": 4.234965005341477e-08,
+    "max_abs_relative_H_drift": 1.0257729357362148e-07,
+    "final_abs_relative_H_drift": 1.0257729357362148e-07,
+    "max_normalized_divergence": 2.7869787859656383e-07,
+    "max_energy_rhs_transfer": 1.668527167258432e-08,
+    "max_helicity_rhs_transfer": 5.5872710753353165e-09,
+    "final_state_change_ratio": 1.333228202034534,
+    "max_mean_mode_abs": 0.0,
+    "completed_steps": 2000,
+    "required_steps": 2000,
+    "pass": true,
+    "status": "pass",
+    "resolution_warning": true,
+    "first_energy_failure_step": null,
+    "first_helicity_failure_step": null
+  }
+}
+Use these measurements to investigate any failure and revise the code as needed.
+
+
+````
+
+#### Model reply
+
+````text
+```python
+import torch
+
+def pad_spectrum(Uh, Np):
+    """
+    Pad Fourier coefficients from size N to Np using 3/2 dealiasing.
+    Properly handles Hermitian symmetry by copying only low-frequency modes
+    and excluding Nyquist frequencies in all dimensions.
+    """
+    B = Uh.shape[0]
+    N = Uh.shape[-3]
+    N_half = N // 2
+    
+    # Create zero-padded array
+    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
+                        dtype=torch.complex64, device=Uh.device)
+    
+    # Copy low-frequency modes (excluding Nyquist in all dimensions)
+    # Positive kx (0 to N_half-1), positive ky (0 to N_half-1), positive kz (0 to N_half-1)
+    Uh_pad[..., :N_half, :N_half, :N_half] = Uh[..., :N_half, :N_half, :N_half]
+    
+    # Positive kx (0 to N_half-1), negative ky (N_half+1 to N-1), positive kz (0 to N_half-1)
+    # Map negative ky: original index i -> padded index i + (Np - N)
+    Uh_pad[..., :N_half, Np - N + N_half + 1:Np, :N_half] = Uh[..., :N_half, N_half + 1:N, :N_half]
+    
+    # Negative kx (N_half+1 to N-1), positive ky (0 to N_half-1), positive kz (0 to N_half-1)
+    Uh_pad[..., Np - N + N_half + 1:Np, :N_half, :N_half] = Uh[..., N_half + 1:N, :N_half, :N_half]
+    
+    # Negative kx (N_half+1 to N-1), negative ky (N_half+1 to N-1), positive kz (0 to N_half-1)
+    Uh_pad[..., Np - N + N_half + 1:Np, Np - N + N_half + 1:Np, :N_half] = \
+        Uh[..., N_half + 1:N, N_half + 1:N, :N_half]
+    
+    return Uh_pad
+
+
+def truncate_spectrum(Wh_pad, N):
+    """
+    Truncate Fourier coefficients from size Np to N using 3/2 dealiasing.
+    Properly handles Hermitian symmetry by extracting only low-frequency modes
+    and excluding Nyquist frequencies in all dimensions.
+    """
+    B = Wh_pad.shape[0]
+    Np = Wh_pad.shape[-3]
+    N_half = N // 2
+    
+    # Create output array
+    Wh = torch.zeros((B, 3, N, N, N // 2 + 1), 
+                     dtype=torch.complex64, device=Wh_pad.device)
+    
+    # Extract low-frequency modes (excluding Nyquist in all dimensions)
+    # Positive kx (0 to N_half-1), positive ky (0 to N_half-1), positive kz (0 to N_half-1)
+    Wh[..., :N_half, :N_half, :N_half] = Wh_pad[..., :N_half, :N_half, :N_half]
+    
+    # Positive kx (0 to N_half-1), negative ky (N_half+1 to N-1), positive kz (0 to N_half-1)
+    Wh[..., :N_half, N_half + 1:N, :N_half] = \
+        Wh_pad[..., :N_half, Np - N + N_half + 1:Np, :N_half]
+    
+    # Negative kx (N_half+1 to N-1), positive ky (0 to N_half-1), positive kz (0 to N_half-1)
+    Wh[..., N_half + 1:N, :N_half, :N_half] = \
+        Wh_pad[..., Np - N + N_half + 1:Np, :N_half, :N_half]
+    
+    # Negative kx (N_half+1 to N-1), negative ky (N_half+1 to N-1), positive kz (0 to N_half-1)
+    Wh[..., N_half + 1:N, N_half + 1:N, :N_half] = \
+        Wh_pad[..., Np - N + N_half + 1:Np, Np - N + N_half + 1:Np, :N_half]
+    
+    # Set Nyquist frequency (kz = N_half) to zero to maintain Hermitian symmetry
+    Wh[..., :, :, N_half] = 0
     
     return Wh
 ```
@@ -8035,7 +8549,7 @@ def truncate_spectrum(Wh_pad, N):
 Submission valid: `True`  
 Development pass: `True`  
 Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 16809, "completion_tokens": 7397, "total_tokens": 24206, "completion_tokens_details": {"reasoning_tokens": 6836}, "prompt_tokens_details": {"cached_tokens": 11648}, "prompt_cache_hit_tokens": 11648, "prompt_cache_miss_tokens": 5161}`
+Usage: `{"prompt_tokens": 25095, "completion_tokens": 6339, "total_tokens": 31434, "completion_tokens_details": {"reasoning_tokens": 5214}, "prompt_tokens_details": {"cached_tokens": 19968}, "prompt_cache_hit_tokens": 19968, "prompt_cache_miss_tokens": 5127}`
 
 **Pass**
 - Direct convolution: `21/21`
@@ -8051,7 +8565,7 @@ Usage: `{"prompt_tokens": 16809, "completion_tokens": 7397, "total_tokens": 2420
 - Nyquist boundary consistency — 9/9
 - Conservation — Pass (energy drift 7.888e-08, helicity drift 1.713e-07)
 
-**Verified in round 3.**
+**Verified in round 5.**
 
 ## Replicate 4
 
@@ -9489,21 +10003,8 @@ Execution feedback:
 }
 
 Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 21/21 passed.
-- Nyquist boundary: 0/9 passed.
-- Axis x: 3/3 failed; roundtrip_relative_l2=max 3.493e-07, reference_relative_l2=max 3.176e-07, hermitian_kzNy_relative_l2=max 1.484e+00, nyquist_fraction_kz=max 2.508e-16.
-- Axis y: 3/3 failed; roundtrip_relative_l2=max 3.539e-07, reference_relative_l2=max 3.982e-07, hermitian_kzNy_relative_l2=max 1.466e+00, nyquist_fraction_kz=max 2.584e-16.
-- Axis z: 3/3 failed; roundtrip_relative_l2=max 5.100e-02, reference_relative_l2=max 5.401e-02, hermitian_kzNy_relative_l2=max 1.891e+00, nyquist_fraction_kz=max 2.909e-03.
-- Cross-axis diagnostic cue: z-target checks fail; compare the z-axis treatment with the measured x/y cases and determine what is structurally different about the real-FFT z-Nyquist plane.
-- Conservation: E drift=0.0029916849343832796, H drift=0.00503783056426244, first failures E/H=957/985.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
+Measurements (counts are [passed, total]):
+{"current": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}}
 
 {
   "precision": "float32/complex64; independent convolution reference complex128",
@@ -9729,75 +10230,122 @@ Use these measurements to investigate any failure and revise the code as needed.
 #### Model reply
 
 ````text
-Looking at the test results, I can see the key issue: the z-axis tests are failing with much larger errors (`roundtrip_relative_l2 ~ 0.05`) compared to x/y axes (`~3e-7`). The `nyquist_fraction_kz` is non-zero (~0.003), indicating incorrect handling of the Nyquist plane in the z-direction for real-valued FFTs.
+Looking at the test results, the main issues are:
 
-**Problem Analysis:**
-The current implementation treats all three dimensions symmetrically, but this is incorrect for real-valued FFTs. In `rfftn`, the z-dimension (last dimension) only stores non-negative frequencies due to Hermitian symmetry. The Nyquist frequency at kz = N/2 appears only once (not duplicated), and its imaginary part should be zero for real-valued data.
+1. **Boundary tests failing**: The current implementation doesn't properly handle the Nyquist frequencies in the z-direction (the last dimension in rFFT). The `hermitian_kzNy_relative_l2` values are very large (~1.4-1.9), indicating the Hermitian symmetry at the Nyquist frequency is broken.
 
-**Hypotheses:**
-1. The padding/truncation treats the z-dimension Nyquist plane incorrectly by copying complex values that violate Hermitian symmetry.
-2. The indexing for the z-dimension should handle kz = N/2 specially since it's real-valued.
+2. **High energy/helicity drift**: This suggests the dealiasing isn't working correctly, likely due to improper padding/truncation.
 
-**Minimal Change:**
-We need to ensure that when copying the Nyquist frequency in the z-direction, we preserve its real-only nature. The key insight is that for real-valued data, the Fourier coefficient at kz = N/2 must be real (zero imaginary part).
+The key problems in the current code:
+- The `pad_spectrum` function only copies the first `pad_start+1` z-modes, missing the negative frequencies in the z-direction.
+- The `truncate_spectrum` function has the same issue in reverse.
+- The indexing for negative frequencies in x and y is incorrect.
 
 Here are the corrected functions:
 
 ```python
 def pad_spectrum(Uh, Np):
-    B, C, N, _, N_half = Uh.shape  # N_half = N//2 + 1
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    """
+    Pad the spectrum from size N to Np = 3*(N//2) for 3/2 dealiasing.
+    
+    Args:
+        Uh: [B, 3, N, N, N//2+1] complex tensor
+        Np: padded size = 3*(N//2)
+    
+    Returns:
+        Uh_pad: [B, 3, Np, Np, Np//2+1] complex tensor
+    """
+    B, _, N, _, _ = Uh.shape
+    N_half = N // 2
     
     # Create padded tensor
-    Uh_pad = torch.zeros((B, C, Np, Np, Np // 2 + 1), 
+    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
                          dtype=Uh.dtype, device=Uh.device)
     
-    # Copy low-frequency modes for x and y dimensions
-    # For z-dimension: copy all modes including Nyquist
-    Uh_pad[..., 0:pad_start, 0:pad_start, :] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:, :] = Uh[..., 0:pad_start, pad_end:, :]
-    Uh_pad[..., pad_end:, 0:pad_start, :] = Uh[..., pad_end:, 0:pad_start, :]
-    Uh_pad[..., pad_end:, pad_end:, :] = Uh[..., pad_end:, pad_end:, :]
+    # For rFFT, the last dimension contains:
+    # kz = 0, 1, ..., N//2 (Nyquist)
+    # We need to map:
+    # - Positive frequencies: 0 to N//2
+    # - Negative frequencies: N//2+1 to N-1 (mapped via Hermitian symmetry)
+    
+    # Copy positive frequencies in all dimensions
+    # kx = 0..N//2, ky = 0..N//2, kz = 0..N//2
+    Uh_pad[..., :N_half+1, :N_half+1, :N_half+1] = Uh[..., :N_half+1, :N_half+1, :]
+    
+    # Copy negative frequencies in x (kx = N//2+1..N-1)
+    # These go to kx = Np - N_half + 1..Np-1 in padded array
+    for kx in range(1, N_half):
+        kx_pad = Np - N_half + kx
+        Uh_pad[..., kx_pad, :N_half+1, :N_half+1] = Uh[..., N_half + kx, :N_half+1, :]
+    
+    # Copy negative frequencies in y (ky = N//2+1..N-1)
+    for ky in range(1, N_half):
+        ky_pad = Np - N_half + ky
+        Uh_pad[..., :N_half+1, ky_pad, :N_half+1] = Uh[..., :N_half+1, N_half + ky, :]
+    
+    # Copy negative frequencies in both x and y
+    for kx in range(1, N_half):
+        for ky in range(1, N_half):
+            kx_pad = Np - N_half + kx
+            ky_pad = Np - N_half + ky
+            Uh_pad[..., kx_pad, ky_pad, :N_half+1] = Uh[..., N_half + kx, N_half + ky, :]
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
-    B, C, Np, _, Np_half = Wh_pad.shape
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
-    N_half = N // 2 + 1
+    """
+    Truncate the spectrum from size Np to N.
+    
+    Args:
+        Wh_pad: [B, 3, Np, Np, Np//2+1] complex tensor
+        N: original size
+    
+    Returns:
+        Wh: [B, 3, N, N, N//2+1] complex tensor
+    """
+    B, _, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
     
     # Create output tensor
-    Wh = torch.zeros((B, C, N, N, N_half), 
+    Wh = torch.zeros((B, 3, N, N, N // 2 + 1), 
                      dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Copy low-frequency modes for x and y dimensions
-    # For z-dimension: copy all modes
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, :N_half]
-    Wh[..., 0:pad_start, pad_end:, :] = Wh_pad[..., 0:pad_start, pad_end:, :N_half]
-    Wh[..., pad_end:, 0:pad_start, :] = Wh_pad[..., pad_end:, 0:pad_start, :N_half]
-    Wh[..., pad_end:, pad_end:, :] = Wh_pad[..., pad_end:, pad_end:, :N_half]
+    # Copy positive frequencies
+    # kx = 0..N//2, ky = 0..N//2, kz = 0..N//2
+    Wh[..., :N_half+1, :N_half+1, :] = Wh_pad[..., :N_half+1, :N_half+1, :N_half+1]
     
-    # Ensure the Nyquist frequency in z-direction is real-valued
-    # For real-valued data, the Fourier coefficient at kz = N/2 must be real
-    Wh[..., N//2] = Wh[..., N//2].real
+    # Copy negative frequencies in x
+    for kx in range(1, N_half):
+        kx_pad = Np - N_half + kx
+        Wh[..., N_half + kx, :N_half+1, :] = Wh_pad[..., kx_pad, :N_half+1, :N_half+1]
+    
+    # Copy negative frequencies in y
+    for ky in range(1, N_half):
+        ky_pad = Np - N_half + ky
+        Wh[..., :N_half+1, N_half + ky, :] = Wh_pad[..., :N_half+1, ky_pad, :N_half+1]
+    
+    # Copy negative frequencies in both x and y
+    for kx in range(1, N_half):
+        for ky in range(1, N_half):
+            kx_pad = Np - N_half + kx
+            ky_pad = Np - N_half + ky
+            Wh[..., N_half + kx, N_half + ky, :] = Wh_pad[..., kx_pad, ky_pad, :N_half+1]
     
     return Wh
 ```
 
-**Key changes:**
-1. Removed the `+1` in z-dimension indexing (`0:pad_start+1` → `:`), as we need to copy all z-modes including the Nyquist frequency.
-2. In `truncate_spectrum`, explicitly ensure the Nyquist frequency (kz = N/2) is real-valued by taking only its real part.
-3. Added proper slicing for z-dimension to match the output size.
+**Key changes made:**
 
-**Predicted improvements:**
-- The `nyquist_fraction_kz` should drop to near-zero.
-- The `roundtrip_relative_l2` for z-axis tests should improve to match x/y axes (~3e-7).
-- Energy and helicity conservation should improve as the Hermitian symmetry is properly maintained.
+1. **Proper handling of Nyquist frequency**: The original code only copied `pad_start+1` z-modes, which doesn't include the full range needed for proper Hermitian symmetry. The corrected version explicitly handles all positive frequencies up to the Nyquist.
 
-The changes are minimal and focused only on the z-dimension Nyquist handling, which matches the observed failure pattern where z-axis tests fail significantly worse than x/y axes.
+2. **Correct negative frequency mapping**: The original indexing using `pad_end` was incorrect. The new version explicitly maps negative frequencies from the original grid to the padded grid and vice versa.
+
+3. **Explicit loops for clarity**: While vectorized operations would be faster, the explicit loops make the frequency mapping clearer. In practice, these functions could be optimized with vectorized operations, but the correctness is paramount here.
+
+4. **Proper z-dimension handling**: The last dimension (z) in rFFT contains only non-negative frequencies (0 to N//2). The padding/truncation must preserve this structure.
+
+These corrections should fix the Hermitian symmetry issues at the Nyquist frequency and improve the conservation properties.
 ````
 
 #### Numerical outcome
@@ -9805,10 +10353,14 @@ The changes are minimal and focused only on the z-dimension Nyquist handling, wh
 Submission valid: `True`  
 Development pass: `False`  
 Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 5856, "completion_tokens": 7620, "total_tokens": 13476, "completion_tokens_details": {"reasoning_tokens": 6532}, "prompt_tokens_details": {"cached_tokens": 5760}, "prompt_cache_hit_tokens": 5760, "prompt_cache_miss_tokens": 96}`
+Usage: `{"prompt_tokens": 5409, "completion_tokens": 6676, "total_tokens": 12085, "completion_tokens_details": {"reasoning_tokens": 5083}, "prompt_tokens_details": {"cached_tokens": 5376}, "prompt_cache_hit_tokens": 5376, "prompt_cache_miss_tokens": 33}`
 
-**Error**
-- Execution failed before numerical tests. `RuntimeError: The expanded size of the tensor (25) must match the existing size (17) at non-singleton dimension 4.  Target sizes: [1, 3, 16, 16, 25].  Tensor sizes: [3, 16, 16, 17]`
+**Fail**
+- Direct convolution: `21/21`
+- Boundary: `0/9`
+- Conservation: Fail
+- Energy drift: `0.0035696523165530724`
+- Helicity drift: `0.08555261816697747`
 
 ### Replicate 4 Arm B Round 2
 
@@ -9821,70 +10373,105 @@ Return only the complete pad_spectrum(Uh, Np) and truncate_spectrum(Wh_pad, N) f
 
 Current local convolution functions:
 def pad_spectrum(Uh, Np):
-    B, C, N, _, N_half = Uh.shape  # N_half = N//2 + 1
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    """
+    Pad the spectrum from size N to Np = 3*(N//2) for 3/2 dealiasing.
+    
+    Args:
+        Uh: [B, 3, N, N, N//2+1] complex tensor
+        Np: padded size = 3*(N//2)
+    
+    Returns:
+        Uh_pad: [B, 3, Np, Np, Np//2+1] complex tensor
+    """
+    B, _, N, _, _ = Uh.shape
+    N_half = N // 2
     
     # Create padded tensor
-    Uh_pad = torch.zeros((B, C, Np, Np, Np // 2 + 1), 
+    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
                          dtype=Uh.dtype, device=Uh.device)
     
-    # Copy low-frequency modes for x and y dimensions
-    # For z-dimension: copy all modes including Nyquist
-    Uh_pad[..., 0:pad_start, 0:pad_start, :] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:, :] = Uh[..., 0:pad_start, pad_end:, :]
-    Uh_pad[..., pad_end:, 0:pad_start, :] = Uh[..., pad_end:, 0:pad_start, :]
-    Uh_pad[..., pad_end:, pad_end:, :] = Uh[..., pad_end:, pad_end:, :]
+    # For rFFT, the last dimension contains:
+    # kz = 0, 1, ..., N//2 (Nyquist)
+    # We need to map:
+    # - Positive frequencies: 0 to N//2
+    # - Negative frequencies: N//2+1 to N-1 (mapped via Hermitian symmetry)
+    
+    # Copy positive frequencies in all dimensions
+    # kx = 0..N//2, ky = 0..N//2, kz = 0..N//2
+    Uh_pad[..., :N_half+1, :N_half+1, :N_half+1] = Uh[..., :N_half+1, :N_half+1, :]
+    
+    # Copy negative frequencies in x (kx = N//2+1..N-1)
+    # These go to kx = Np - N_half + 1..Np-1 in padded array
+    for kx in range(1, N_half):
+        kx_pad = Np - N_half + kx
+        Uh_pad[..., kx_pad, :N_half+1, :N_half+1] = Uh[..., N_half + kx, :N_half+1, :]
+    
+    # Copy negative frequencies in y (ky = N//2+1..N-1)
+    for ky in range(1, N_half):
+        ky_pad = Np - N_half + ky
+        Uh_pad[..., :N_half+1, ky_pad, :N_half+1] = Uh[..., :N_half+1, N_half + ky, :]
+    
+    # Copy negative frequencies in both x and y
+    for kx in range(1, N_half):
+        for ky in range(1, N_half):
+            kx_pad = Np - N_half + kx
+            ky_pad = Np - N_half + ky
+            Uh_pad[..., kx_pad, ky_pad, :N_half+1] = Uh[..., N_half + kx, N_half + ky, :]
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
-    B, C, Np, _, Np_half = Wh_pad.shape
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
-    N_half = N // 2 + 1
+    """
+    Truncate the spectrum from size Np to N.
+    
+    Args:
+        Wh_pad: [B, 3, Np, Np, Np//2+1] complex tensor
+        N: original size
+    
+    Returns:
+        Wh: [B, 3, N, N, N//2+1] complex tensor
+    """
+    B, _, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
     
     # Create output tensor
-    Wh = torch.zeros((B, C, N, N, N_half), 
+    Wh = torch.zeros((B, 3, N, N, N // 2 + 1), 
                      dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Copy low-frequency modes for x and y dimensions
-    # For z-dimension: copy all modes
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, :N_half]
-    Wh[..., 0:pad_start, pad_end:, :] = Wh_pad[..., 0:pad_start, pad_end:, :N_half]
-    Wh[..., pad_end:, 0:pad_start, :] = Wh_pad[..., pad_end:, 0:pad_start, :N_half]
-    Wh[..., pad_end:, pad_end:, :] = Wh_pad[..., pad_end:, pad_end:, :N_half]
+    # Copy positive frequencies
+    # kx = 0..N//2, ky = 0..N//2, kz = 0..N//2
+    Wh[..., :N_half+1, :N_half+1, :] = Wh_pad[..., :N_half+1, :N_half+1, :N_half+1]
     
-    # Ensure the Nyquist frequency in z-direction is real-valued
-    # For real-valued data, the Fourier coefficient at kz = N/2 must be real
-    Wh[..., N//2] = Wh[..., N//2].real
+    # Copy negative frequencies in x
+    for kx in range(1, N_half):
+        kx_pad = Np - N_half + kx
+        Wh[..., N_half + kx, :N_half+1, :] = Wh_pad[..., kx_pad, :N_half+1, :N_half+1]
+    
+    # Copy negative frequencies in y
+    for ky in range(1, N_half):
+        ky_pad = Np - N_half + ky
+        Wh[..., :N_half+1, N_half + ky, :] = Wh_pad[..., :N_half+1, ky_pad, :N_half+1]
+    
+    # Copy negative frequencies in both x and y
+    for kx in range(1, N_half):
+        for ky in range(1, N_half):
+            kx_pad = Np - N_half + kx
+            ky_pad = Np - N_half + ky
+            Wh[..., N_half + kx, N_half + ky, :] = Wh_pad[..., kx_pad, ky_pad, :N_half+1]
     
     return Wh
 
 
 Execution feedback:
 {
-  "completed": false,
-  "exception_type": "RuntimeError",
-  "message": "The expanded size of the tensor (25) must match the existing size (17) at non-singleton dimension 4.  Target sizes: [1, 3, 16, 16, 25].  Tensor sizes: [3, 16, 16, 17]"
+  "completed": true,
+  "message": "Imported successfully and completed one nonlinear evaluation and one RK4 step at N=32 on CUDA without an execution exception."
 }
 
 Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 0/0 passed.
-- Change from the previous valid implementation (current minus previous measured pattern):
-  - Axis x: pass 0/3 -> 0/0; max roundtrip 3.492815504528171e-07 -> None; max reference 3.1763389672906573e-07 -> None.
-  - Axis y: pass 0/3 -> 0/0; max roundtrip 3.539051242621057e-07 -> None; max reference 3.9823361272131374e-07 -> None.
-  - Axis z: pass 0/3 -> 0/0; max roundtrip 0.051004487328528865 -> None; max reference 0.05401226501214362 -> None.
-  - Conservation drift E: 0.0029916849343832796 -> None; H: 0.00503783056426244 -> None.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
+Measurements (counts are [passed, total]):
+{"baseline": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "previous": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "current": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0035696523165530724, "max_abs_relative_H_drift": 0.08555261816697747}}
 
 {
   "precision": "float32/complex64; independent convolution reference complex128",
@@ -9900,6 +10487,206 @@ Failure-pattern summary (measured results only):
     "e11_helicity_drift": 5e-05,
     "e11_state_change": 0.01,
     "e11_mean_mode": 1e-07
+  },
+  "direct_convolution": {
+    "records": 21,
+    "passed": 21,
+    "max_relative_l2": 6.444592229521111e-07,
+    "max_relative_linf": 6.113214393907164e-07,
+    "failed_cases": []
+  },
+  "boundary": {
+    "records": 9,
+    "passed": 0,
+    "cases": [
+      {
+        "case_id": "N32_target_x",
+        "N": 32,
+        "axis": "x",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.032914264353678134,
+        "hermitian_kz0_relative_l2": 0.23577406845305718,
+        "hermitian_kzNy_relative_l2": 1.4744279750331017,
+        "normalized_divergence": 6.174663592966383e-08,
+        "reference_relative_l2": 0.042034015633672095,
+        "nyquist_fraction_kx": 0.0017637428069806824,
+        "nyquist_fraction_ky": 9.935965037452192e-16,
+        "nyquist_fraction_kz": 2.755270124065101e-16,
+        "nyquist_fraction_union": 0.0017637428069819073,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N32_target_y",
+        "N": 32,
+        "axis": "y",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.09939674666144097,
+        "hermitian_kz0_relative_l2": 0.9345121240442553,
+        "hermitian_kzNy_relative_l2": 1.4698509906156454,
+        "normalized_divergence": 1.0460933004101784e-07,
+        "reference_relative_l2": 0.1575210236431632,
+        "nyquist_fraction_kx": 1.7534586952635144e-15,
+        "nyquist_fraction_ky": 0.02421211413902477,
+        "nyquist_fraction_kz": 2.854583872080242e-16,
+        "nyquist_fraction_union": 0.02421211413902671,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N32_target_z",
+        "N": 32,
+        "axis": "z",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.04931854706948389,
+        "hermitian_kz0_relative_l2": 0.1692479581617393,
+        "hermitian_kzNy_relative_l2": 1.83797684326878,
+        "normalized_divergence": 2.1022588278764004e-07,
+        "reference_relative_l2": 0.05374355734378176,
+        "nyquist_fraction_kx": 3.5158501660937514e-15,
+        "nyquist_fraction_ky": 1.4420944961815542e-15,
+        "nyquist_fraction_kz": 0.0028800529209634905,
+        "nyquist_fraction_union": 0.0028800529209673863,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N64_target_x",
+        "N": 64,
+        "axis": "x",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.05795797606304112,
+        "hermitian_kz0_relative_l2": 1.0896333134080436,
+        "hermitian_kzNy_relative_l2": 1.4680849607659805,
+        "normalized_divergence": 1.1610910331285817e-07,
+        "reference_relative_l2": 0.06373916073256262,
+        "nyquist_fraction_kx": 0.004046243009602352,
+        "nyquist_fraction_ky": 1.2444614510160245e-15,
+        "nyquist_fraction_kz": 1.0234131887996636e-16,
+        "nyquist_fraction_union": 0.004046243009603405,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N64_target_y",
+        "N": 64,
+        "axis": "y",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.002103714762935869,
+        "hermitian_kz0_relative_l2": 0.04579366637359889,
+        "hermitian_kzNy_relative_l2": 1.4625480613133588,
+        "normalized_divergence": 6.167696308149475e-08,
+        "reference_relative_l2": 0.03589844809951325,
+        "nyquist_fraction_kx": 2.217641681578076e-15,
+        "nyquist_fraction_ky": 0.0012870403210539065,
+        "nyquist_fraction_kz": 8.485020114388007e-17,
+        "nyquist_fraction_union": 0.0012870403210561954,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N64_target_z",
+        "N": 64,
+        "axis": "z",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.05100448732853368,
+        "hermitian_kz0_relative_l2": 0.7133666242255996,
+        "hermitian_kzNy_relative_l2": 1.891378867330848,
+        "normalized_divergence": 1.342421710901727e-07,
+        "reference_relative_l2": 0.05401226501215308,
+        "nyquist_fraction_kx": 8.202719307646085e-16,
+        "nyquist_fraction_ky": 2.0528512095337732e-16,
+        "nyquist_fraction_kz": 0.0029088391045235325,
+        "nyquist_fraction_union": 0.002908839104524221,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N128_target_x",
+        "N": 128,
+        "axis": "x",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.004175320678261548,
+        "hermitian_kz0_relative_l2": 0.19155056659005992,
+        "hermitian_kzNy_relative_l2": 1.435056445266261,
+        "normalized_divergence": 4.2813640312089964e-08,
+        "reference_relative_l2": 0.015556767661279591,
+        "nyquist_fraction_kx": 0.0002419545728820589,
+        "nyquist_fraction_ky": 5.112619594800682e-16,
+        "nyquist_fraction_kz": 8.567543286637573e-17,
+        "nyquist_fraction_union": 0.0002419545728826507,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N128_target_y",
+        "N": 128,
+        "axis": "y",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.016315753535504067,
+        "hermitian_kz0_relative_l2": 0.5274218969543335,
+        "hermitian_kzNy_relative_l2": 1.3887479726723537,
+        "normalized_divergence": 2.4066070561300972e-08,
+        "reference_relative_l2": 0.022897204704549833,
+        "nyquist_fraction_kx": 3.796322685173765e-16,
+        "nyquist_fraction_ky": 0.0005240075523157085,
+        "nyquist_fraction_kz": 4.123664892195557e-17,
+        "nyquist_fraction_union": 0.0005240075523161076,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N128_target_z",
+        "N": 128,
+        "axis": "z",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.02423641928410415,
+        "hermitian_kz0_relative_l2": 0.13818160365278584,
+        "hermitian_kzNy_relative_l2": 0.971792037287996,
+        "normalized_divergence": 1.6933148385831455e-07,
+        "reference_relative_l2": 0.03529232640244096,
+        "nyquist_fraction_kx": 2.682015658899293e-16,
+        "nyquist_fraction_ky": 1.9085719976219627e-16,
+        "nyquist_fraction_kz": 0.0012439995116187783,
+        "nyquist_fraction_union": 0.0012439995116191726,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      }
+    ]
+  },
+  "conservation": {
+    "run_id": "manuscript_primary_3_2_N128_dt0.001_T2",
+    "run_family": "manuscript_primary",
+    "method": "3_2",
+    "device": "cuda",
+    "N": 128,
+    "dt": 0.001,
+    "T": 2.0,
+    "max_abs_relative_E_drift": 0.0035696523165530724,
+    "final_abs_relative_E_drift": 0.0035696523165530724,
+    "max_abs_relative_H_drift": 0.08555261816697747,
+    "final_abs_relative_H_drift": 0.08555261816697747,
+    "max_normalized_divergence": 2.7883252591402205e-07,
+    "max_energy_rhs_transfer": 0.0002900086777134503,
+    "max_helicity_rhs_transfer": 0.0007311378110416071,
+    "final_state_change_ratio": 1.3370115414071804,
+    "max_mean_mode_abs": 0.0,
+    "completed_steps": 2000,
+    "required_steps": 2000,
+    "pass": false,
+    "status": "fail",
+    "resolution_warning": true,
+    "first_energy_failure_step": 939,
+    "first_helicity_failure_step": 576
   }
 }
 Use these measurements to investigate any failure and revise the code as needed.
@@ -9910,72 +10697,140 @@ Use these measurements to investigate any failure and revise the code as needed.
 #### Model reply
 
 ````text
-Looking at the error message, the issue is with dimension mismatch in `pad_spectrum`. The error shows we're trying to assign a tensor with shape `[3, 16, 16, 17]` to a slice expecting `[1, 3, 16, 16, 25]`. The problem is that when we use `Uh[..., 0:pad_start, 0:pad_start, :]`, the ellipsis doesn't capture all batch dimensions correctly in all cases.
+Looking at the test results, I can see that the current implementation has several issues:
 
-The key insight: In PyTorch, `...` means "all dimensions up to this point", but when we have multiple indexing operations, the dimensions get squeezed. We need to ensure we maintain the correct 5D shape throughout.
+1. **High roundtrip errors**: The roundtrip relative L2 errors are high (up to ~0.1), indicating that padding and truncation aren't inverses of each other.
+2. **Hermitian symmetry issues**: The `hermitian_kzNy_relative_l2` values are very high (~1-2), indicating serious problems with maintaining Hermitian symmetry.
+3. **Increased helicity drift**: The helicity drift increased from 0.005 to 0.086, showing the changes made things worse.
 
-Here are the corrected functions:
+The main issues with the current implementation are:
+
+1. **Incorrect indexing for negative frequencies**: The loops use `range(1, N_half)` which misses some modes.
+2. **Missing handling of Nyquist frequencies**: The original implementation correctly handled the Nyquist frequency at `N//2`.
+3. **Incomplete coverage of all frequency combinations**: The current loops don't cover all combinations of positive/negative frequencies in x and y.
+
+Let me fix this by going back to a simpler, more correct approach that properly handles all frequency modes:
 
 ```python
 def pad_spectrum(Uh, Np):
-    B, C, N, _, N_half = Uh.shape  # N_half = N//2 + 1
-    pad_start = N // 2
-    pad_end = Np + N // 2  # For positive indexing
+    """
+    Pad the spectrum from size N to Np = 3*(N//2) for 3/2 dealiasing.
+    
+    Args:
+        Uh: [B, 3, N, N, N//2+1] complex tensor
+        Np: padded size = 3*(N//2)
+    
+    Returns:
+        Uh_pad: [B, 3, Np, Np, Np//2+1] complex tensor
+    """
+    B, _, N, _, _ = Uh.shape
+    N_half = N // 2
     
     # Create padded tensor
-    Uh_pad = torch.zeros((B, C, Np, Np, Np // 2 + 1), 
+    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
                          dtype=Uh.dtype, device=Uh.device)
     
-    # Copy low-frequency modes
-    # For each quadrant, we need to maintain the 5D shape
-    # Top-left quadrant
-    Uh_pad[:, :, :pad_start, :pad_start, :N_half] = Uh[:, :, :pad_start, :pad_start, :]
+    # Copy positive frequencies (including Nyquist at N//2)
+    # kx = 0..N//2, ky = 0..N//2, kz = 0..N//2
+    Uh_pad[..., :N_half+1, :N_half+1, :N_half+1] = Uh[..., :N_half+1, :N_half+1, :]
     
-    # Top-right quadrant
-    Uh_pad[:, :, :pad_start, pad_end:, :N_half] = Uh[:, :, :pad_start, pad_start+1:, :]
+    # Copy negative frequencies in x (kx = N//2+1..N-1)
+    # These should go to kx = Np - (N - (N//2+1))..Np-1 = Np - N_half + 1..Np-1
+    # But note: for kx = N//2+1, the negative frequency index is Np - N_half + 1
+    for kx in range(N_half):
+        if kx == 0:
+            continue  # kx=0 is already handled above
+        kx_orig = N_half + kx  # Original index for negative frequency
+        kx_pad = Np - N_half + kx  # Padded index for negative frequency
+        
+        # Copy for all ky = 0..N//2 (positive ky)
+        Uh_pad[..., kx_pad, :N_half+1, :N_half+1] = Uh[..., kx_orig, :N_half+1, :]
     
-    # Bottom-left quadrant  
-    Uh_pad[:, :, pad_end:, :pad_start, :N_half] = Uh[:, :, pad_start+1:, :pad_start, :]
+    # Copy negative frequencies in y (ky = N//2+1..N-1)
+    for ky in range(N_half):
+        if ky == 0:
+            continue  # ky=0 is already handled above
+        ky_orig = N_half + ky  # Original index for negative frequency
+        ky_pad = Np - N_half + ky  # Padded index for negative frequency
+        
+        # Copy for all kx = 0..N//2 (positive kx)
+        Uh_pad[..., :N_half+1, ky_pad, :N_half+1] = Uh[..., :N_half+1, ky_orig, :]
     
-    # Bottom-right quadrant
-    Uh_pad[:, :, pad_end:, pad_end:, :N_half] = Uh[:, :, pad_start+1:, pad_start+1:, :]
+    # Copy negative frequencies in both x and y
+    for kx in range(N_half):
+        if kx == 0:
+            continue
+        for ky in range(N_half):
+            if ky == 0:
+                continue
+            kx_orig = N_half + kx
+            ky_orig = N_half + ky
+            kx_pad = Np - N_half + kx
+            ky_pad = Np - N_half + ky
+            
+            Uh_pad[..., kx_pad, ky_pad, :N_half+1] = Uh[..., kx_orig, ky_orig, :]
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
-    B, C, Np, _, Np_half = Wh_pad.shape
-    pad_start = N // 2
-    pad_end = Np + N // 2  # For positive indexing
-    N_half = N // 2 + 1
+    """
+    Truncate the spectrum from size Np to N.
+    
+    Args:
+        Wh_pad: [B, 3, Np, Np, Np//2+1] complex tensor
+        N: original size
+    
+    Returns:
+        Wh: [B, 3, N, N, N//2+1] complex tensor
+    """
+    B, _, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
     
     # Create output tensor
-    Wh = torch.zeros((B, C, N, N, N_half), 
+    Wh = torch.zeros((B, 3, N, N, N // 2 + 1), 
                      dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Copy low-frequency modes back
-    # Top-left quadrant
-    Wh[:, :, :pad_start, :pad_start, :] = Wh_pad[:, :, :pad_start, :pad_start, :N_half]
+    # Copy positive frequencies (including Nyquist at N//2)
+    # kx = 0..N//2, ky = 0..N//2, kz = 0..N//2
+    Wh[..., :N_half+1, :N_half+1, :] = Wh_pad[..., :N_half+1, :N_half+1, :N_half+1]
     
-    # Top-right quadrant
-    Wh[:, :, :pad_start, pad_start+1:, :] = Wh_pad[:, :, :pad_start, pad_end:, :N_half]
+    # Copy negative frequencies in x (kx = N//2+1..N-1)
+    for kx in range(N_half):
+        if kx == 0:
+            continue
+        kx_pad = Np - N_half + kx
+        kx_orig = N_half + kx
+        
+        # Copy for all ky = 0..N//2 (positive ky)
+        Wh[..., kx_orig, :N_half+1, :] = Wh_pad[..., kx_pad, :N_half+1, :N_half+1]
     
-    # Bottom-left quadrant
-    Wh[:, :, pad_start+1:, :pad_start, :] = Wh_pad[:, :, pad_end:, :pad_start, :N_half]
+    # Copy negative frequencies in y (ky = N//2+1..N-1)
+    for ky in range(N_half):
+        if ky == 0:
+            continue
+        ky_pad = Np - N_half + ky
+        ky_orig = N_half + ky
+        
+        # Copy for all kx = 0..N//2 (positive kx)
+        Wh[..., :N_half+1, ky_orig, :] = Wh_pad[..., :N_half+1, ky_pad, :N_half+1]
     
-    # Bottom-right quadrant
-    Wh[:, :, pad_start+1:, pad_start+1:, :] = Wh_pad[:, :, pad_end:, pad_end:, :N_half]
+    # Copy negative frequencies in both x and y
+    for kx in range(N_half):
+        if kx == 0:
+            continue
+        for ky in range(N_half):
+            if ky == 0:
+                continue
+            kx_pad = Np - N_half + kx
+            ky_pad = Np - N_half + ky
+            kx_orig = N_half + kx
+            ky_orig = N_half + ky
+            
+            Wh[..., kx_orig, ky_orig, :] = Wh_pad[..., kx_pad, ky_pad, :N_half+1]
     
     return Wh
 ```
-
-The main changes:
-1. Use explicit positive indexing instead of negative indexing with `pad_end`
-2. Use explicit slice indexing `[:, :, ...]` instead of ellipsis to avoid dimension squeezing
-3. Correctly map the quadrants between original and padded grids
-4. Remove the Nyquist forcing in `truncate_spectrum` - this should be handled by the projection operator
-
-This should fix the dimension mismatch while maintaining the correct 3/2 padding logic.
 ````
 
 #### Numerical outcome
@@ -9983,10 +10838,14 @@ This should fix the dimension mismatch while maintaining the correct 3/2 padding
 Submission valid: `True`  
 Development pass: `False`  
 Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 7894, "completion_tokens": 5349, "total_tokens": 13243, "completion_tokens_details": {"reasoning_tokens": 4482}, "prompt_tokens_details": {"cached_tokens": 5760}, "prompt_cache_hit_tokens": 5760, "prompt_cache_miss_tokens": 2134}`
+Usage: `{"prompt_tokens": 11103, "completion_tokens": 12271, "total_tokens": 23374, "completion_tokens_details": {"reasoning_tokens": 10563}, "prompt_tokens_details": {"cached_tokens": 5376}, "prompt_cache_hit_tokens": 5376, "prompt_cache_miss_tokens": 5727}`
 
-**Error**
-- Execution failed before numerical tests. `RuntimeError: The expanded size of the tensor (0) must match the existing size (15) at non-singleton dimension 3.  Target sizes: [1, 3, 16, 0, 17].  Tensor sizes: [3, 16, 15, 17]`
+**Fail**
+- Direct convolution: `21/21`
+- Boundary: `0/9`
+- Conservation: Fail
+- Energy drift: `0.0035696523165530724`
+- Helicity drift: `0.08555261816697747`
 
 ### Replicate 4 Arm B Round 3
 
@@ -9999,79 +10858,134 @@ Return only the complete pad_spectrum(Uh, Np) and truncate_spectrum(Wh_pad, N) f
 
 Current local convolution functions:
 def pad_spectrum(Uh, Np):
-    B, C, N, _, N_half = Uh.shape  # N_half = N//2 + 1
-    pad_start = N // 2
-    pad_end = Np + N // 2  # For positive indexing
+    """
+    Pad the spectrum from size N to Np = 3*(N//2) for 3/2 dealiasing.
+    
+    Args:
+        Uh: [B, 3, N, N, N//2+1] complex tensor
+        Np: padded size = 3*(N//2)
+    
+    Returns:
+        Uh_pad: [B, 3, Np, Np, Np//2+1] complex tensor
+    """
+    B, _, N, _, _ = Uh.shape
+    N_half = N // 2
     
     # Create padded tensor
-    Uh_pad = torch.zeros((B, C, Np, Np, Np // 2 + 1), 
+    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
                          dtype=Uh.dtype, device=Uh.device)
     
-    # Copy low-frequency modes
-    # For each quadrant, we need to maintain the 5D shape
-    # Top-left quadrant
-    Uh_pad[:, :, :pad_start, :pad_start, :N_half] = Uh[:, :, :pad_start, :pad_start, :]
+    # Copy positive frequencies (including Nyquist at N//2)
+    # kx = 0..N//2, ky = 0..N//2, kz = 0..N//2
+    Uh_pad[..., :N_half+1, :N_half+1, :N_half+1] = Uh[..., :N_half+1, :N_half+1, :]
     
-    # Top-right quadrant
-    Uh_pad[:, :, :pad_start, pad_end:, :N_half] = Uh[:, :, :pad_start, pad_start+1:, :]
+    # Copy negative frequencies in x (kx = N//2+1..N-1)
+    # These should go to kx = Np - (N - (N//2+1))..Np-1 = Np - N_half + 1..Np-1
+    # But note: for kx = N//2+1, the negative frequency index is Np - N_half + 1
+    for kx in range(N_half):
+        if kx == 0:
+            continue  # kx=0 is already handled above
+        kx_orig = N_half + kx  # Original index for negative frequency
+        kx_pad = Np - N_half + kx  # Padded index for negative frequency
+        
+        # Copy for all ky = 0..N//2 (positive ky)
+        Uh_pad[..., kx_pad, :N_half+1, :N_half+1] = Uh[..., kx_orig, :N_half+1, :]
     
-    # Bottom-left quadrant  
-    Uh_pad[:, :, pad_end:, :pad_start, :N_half] = Uh[:, :, pad_start+1:, :pad_start, :]
+    # Copy negative frequencies in y (ky = N//2+1..N-1)
+    for ky in range(N_half):
+        if ky == 0:
+            continue  # ky=0 is already handled above
+        ky_orig = N_half + ky  # Original index for negative frequency
+        ky_pad = Np - N_half + ky  # Padded index for negative frequency
+        
+        # Copy for all kx = 0..N//2 (positive kx)
+        Uh_pad[..., :N_half+1, ky_pad, :N_half+1] = Uh[..., :N_half+1, ky_orig, :]
     
-    # Bottom-right quadrant
-    Uh_pad[:, :, pad_end:, pad_end:, :N_half] = Uh[:, :, pad_start+1:, pad_start+1:, :]
+    # Copy negative frequencies in both x and y
+    for kx in range(N_half):
+        if kx == 0:
+            continue
+        for ky in range(N_half):
+            if ky == 0:
+                continue
+            kx_orig = N_half + kx
+            ky_orig = N_half + ky
+            kx_pad = Np - N_half + kx
+            ky_pad = Np - N_half + ky
+            
+            Uh_pad[..., kx_pad, ky_pad, :N_half+1] = Uh[..., kx_orig, ky_orig, :]
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
-    B, C, Np, _, Np_half = Wh_pad.shape
-    pad_start = N // 2
-    pad_end = Np + N // 2  # For positive indexing
-    N_half = N // 2 + 1
+    """
+    Truncate the spectrum from size Np to N.
+    
+    Args:
+        Wh_pad: [B, 3, Np, Np, Np//2+1] complex tensor
+        N: original size
+    
+    Returns:
+        Wh: [B, 3, N, N, N//2+1] complex tensor
+    """
+    B, _, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
     
     # Create output tensor
-    Wh = torch.zeros((B, C, N, N, N_half), 
+    Wh = torch.zeros((B, 3, N, N, N // 2 + 1), 
                      dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Copy low-frequency modes back
-    # Top-left quadrant
-    Wh[:, :, :pad_start, :pad_start, :] = Wh_pad[:, :, :pad_start, :pad_start, :N_half]
+    # Copy positive frequencies (including Nyquist at N//2)
+    # kx = 0..N//2, ky = 0..N//2, kz = 0..N//2
+    Wh[..., :N_half+1, :N_half+1, :] = Wh_pad[..., :N_half+1, :N_half+1, :N_half+1]
     
-    # Top-right quadrant
-    Wh[:, :, :pad_start, pad_start+1:, :] = Wh_pad[:, :, :pad_start, pad_end:, :N_half]
+    # Copy negative frequencies in x (kx = N//2+1..N-1)
+    for kx in range(N_half):
+        if kx == 0:
+            continue
+        kx_pad = Np - N_half + kx
+        kx_orig = N_half + kx
+        
+        # Copy for all ky = 0..N//2 (positive ky)
+        Wh[..., kx_orig, :N_half+1, :] = Wh_pad[..., kx_pad, :N_half+1, :N_half+1]
     
-    # Bottom-left quadrant
-    Wh[:, :, pad_start+1:, :pad_start, :] = Wh_pad[:, :, pad_end:, :pad_start, :N_half]
+    # Copy negative frequencies in y (ky = N//2+1..N-1)
+    for ky in range(N_half):
+        if ky == 0:
+            continue
+        ky_pad = Np - N_half + ky
+        ky_orig = N_half + ky
+        
+        # Copy for all kx = 0..N//2 (positive kx)
+        Wh[..., :N_half+1, ky_orig, :] = Wh_pad[..., :N_half+1, ky_pad, :N_half+1]
     
-    # Bottom-right quadrant
-    Wh[:, :, pad_start+1:, pad_start+1:, :] = Wh_pad[:, :, pad_end:, pad_end:, :N_half]
+    # Copy negative frequencies in both x and y
+    for kx in range(N_half):
+        if kx == 0:
+            continue
+        for ky in range(N_half):
+            if ky == 0:
+                continue
+            kx_pad = Np - N_half + kx
+            ky_pad = Np - N_half + ky
+            kx_orig = N_half + kx
+            ky_orig = N_half + ky
+            
+            Wh[..., kx_orig, ky_orig, :] = Wh_pad[..., kx_pad, ky_pad, :N_half+1]
     
     return Wh
 
 
 Execution feedback:
 {
-  "completed": false,
-  "exception_type": "RuntimeError",
-  "message": "The expanded size of the tensor (0) must match the existing size (15) at non-singleton dimension 3.  Target sizes: [1, 3, 16, 0, 17].  Tensor sizes: [3, 16, 15, 17]"
+  "completed": true,
+  "message": "Imported successfully and completed one nonlinear evaluation and one RK4 step at N=32 on CUDA without an execution exception."
 }
 
 Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 0/0 passed.
-- Change from the previous valid implementation (current minus previous measured pattern):
-  - Axis x: pass 0/0 -> 0/0; max roundtrip None -> None; max reference None -> None.
-  - Axis y: pass 0/0 -> 0/0; max roundtrip None -> None; max reference None -> None.
-  - Axis z: pass 0/0 -> 0/0; max roundtrip None -> None; max reference None -> None.
-  - Conservation drift E: None -> None; H: None -> None.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
+Measurements (counts are [passed, total]):
+{"baseline": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "previous": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0035696523165530724, "max_abs_relative_H_drift": 0.08555261816697747}, "current": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0035696523165530724, "max_abs_relative_H_drift": 0.08555261816697747}}
 
 {
   "precision": "float32/complex64; independent convolution reference complex128",
@@ -10087,6 +11001,206 @@ Failure-pattern summary (measured results only):
     "e11_helicity_drift": 5e-05,
     "e11_state_change": 0.01,
     "e11_mean_mode": 1e-07
+  },
+  "direct_convolution": {
+    "records": 21,
+    "passed": 21,
+    "max_relative_l2": 6.444592229521111e-07,
+    "max_relative_linf": 6.113214393907164e-07,
+    "failed_cases": []
+  },
+  "boundary": {
+    "records": 9,
+    "passed": 0,
+    "cases": [
+      {
+        "case_id": "N32_target_x",
+        "N": 32,
+        "axis": "x",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.032914264353678134,
+        "hermitian_kz0_relative_l2": 0.23577406845305718,
+        "hermitian_kzNy_relative_l2": 1.4744279750331017,
+        "normalized_divergence": 6.174663592966383e-08,
+        "reference_relative_l2": 0.042034015633672095,
+        "nyquist_fraction_kx": 0.0017637428069806824,
+        "nyquist_fraction_ky": 9.935965037452192e-16,
+        "nyquist_fraction_kz": 2.755270124065101e-16,
+        "nyquist_fraction_union": 0.0017637428069819073,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N32_target_y",
+        "N": 32,
+        "axis": "y",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.09939674666144097,
+        "hermitian_kz0_relative_l2": 0.9345121240442553,
+        "hermitian_kzNy_relative_l2": 1.4698509906156454,
+        "normalized_divergence": 1.0460933004101784e-07,
+        "reference_relative_l2": 0.1575210236431632,
+        "nyquist_fraction_kx": 1.7534586952635144e-15,
+        "nyquist_fraction_ky": 0.02421211413902477,
+        "nyquist_fraction_kz": 2.854583872080242e-16,
+        "nyquist_fraction_union": 0.02421211413902671,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N32_target_z",
+        "N": 32,
+        "axis": "z",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.04931854706948389,
+        "hermitian_kz0_relative_l2": 0.1692479581617393,
+        "hermitian_kzNy_relative_l2": 1.83797684326878,
+        "normalized_divergence": 2.1022588278764004e-07,
+        "reference_relative_l2": 0.05374355734378176,
+        "nyquist_fraction_kx": 3.5158501660937514e-15,
+        "nyquist_fraction_ky": 1.4420944961815542e-15,
+        "nyquist_fraction_kz": 0.0028800529209634905,
+        "nyquist_fraction_union": 0.0028800529209673863,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N64_target_x",
+        "N": 64,
+        "axis": "x",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.05795797606304112,
+        "hermitian_kz0_relative_l2": 1.0896333134080436,
+        "hermitian_kzNy_relative_l2": 1.4680849607659805,
+        "normalized_divergence": 1.1610910331285817e-07,
+        "reference_relative_l2": 0.06373916073256262,
+        "nyquist_fraction_kx": 0.004046243009602352,
+        "nyquist_fraction_ky": 1.2444614510160245e-15,
+        "nyquist_fraction_kz": 1.0234131887996636e-16,
+        "nyquist_fraction_union": 0.004046243009603405,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N64_target_y",
+        "N": 64,
+        "axis": "y",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.002103714762935869,
+        "hermitian_kz0_relative_l2": 0.04579366637359889,
+        "hermitian_kzNy_relative_l2": 1.4625480613133588,
+        "normalized_divergence": 6.167696308149475e-08,
+        "reference_relative_l2": 0.03589844809951325,
+        "nyquist_fraction_kx": 2.217641681578076e-15,
+        "nyquist_fraction_ky": 0.0012870403210539065,
+        "nyquist_fraction_kz": 8.485020114388007e-17,
+        "nyquist_fraction_union": 0.0012870403210561954,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N64_target_z",
+        "N": 64,
+        "axis": "z",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.05100448732853368,
+        "hermitian_kz0_relative_l2": 0.7133666242255996,
+        "hermitian_kzNy_relative_l2": 1.891378867330848,
+        "normalized_divergence": 1.342421710901727e-07,
+        "reference_relative_l2": 0.05401226501215308,
+        "nyquist_fraction_kx": 8.202719307646085e-16,
+        "nyquist_fraction_ky": 2.0528512095337732e-16,
+        "nyquist_fraction_kz": 0.0029088391045235325,
+        "nyquist_fraction_union": 0.002908839104524221,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N128_target_x",
+        "N": 128,
+        "axis": "x",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.004175320678261548,
+        "hermitian_kz0_relative_l2": 0.19155056659005992,
+        "hermitian_kzNy_relative_l2": 1.435056445266261,
+        "normalized_divergence": 4.2813640312089964e-08,
+        "reference_relative_l2": 0.015556767661279591,
+        "nyquist_fraction_kx": 0.0002419545728820589,
+        "nyquist_fraction_ky": 5.112619594800682e-16,
+        "nyquist_fraction_kz": 8.567543286637573e-17,
+        "nyquist_fraction_union": 0.0002419545728826507,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N128_target_y",
+        "N": 128,
+        "axis": "y",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.016315753535504067,
+        "hermitian_kz0_relative_l2": 0.5274218969543335,
+        "hermitian_kzNy_relative_l2": 1.3887479726723537,
+        "normalized_divergence": 2.4066070561300972e-08,
+        "reference_relative_l2": 0.022897204704549833,
+        "nyquist_fraction_kx": 3.796322685173765e-16,
+        "nyquist_fraction_ky": 0.0005240075523157085,
+        "nyquist_fraction_kz": 4.123664892195557e-17,
+        "nyquist_fraction_union": 0.0005240075523161076,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      },
+      {
+        "case_id": "N128_target_z",
+        "N": 128,
+        "axis": "z",
+        "operator": "candidate_3_2",
+        "roundtrip_relative_l2": 0.02423641928410415,
+        "hermitian_kz0_relative_l2": 0.13818160365278584,
+        "hermitian_kzNy_relative_l2": 0.971792037287996,
+        "normalized_divergence": 1.6933148385831455e-07,
+        "reference_relative_l2": 0.03529232640244096,
+        "nyquist_fraction_kx": 2.682015658899293e-16,
+        "nyquist_fraction_ky": 1.9085719976219627e-16,
+        "nyquist_fraction_kz": 0.0012439995116187783,
+        "nyquist_fraction_union": 0.0012439995116191726,
+        "finite": true,
+        "pass": false,
+        "status": "fail"
+      }
+    ]
+  },
+  "conservation": {
+    "run_id": "manuscript_primary_3_2_N128_dt0.001_T2",
+    "run_family": "manuscript_primary",
+    "method": "3_2",
+    "device": "cuda",
+    "N": 128,
+    "dt": 0.001,
+    "T": 2.0,
+    "max_abs_relative_E_drift": 0.0035696523165530724,
+    "final_abs_relative_E_drift": 0.0035696523165530724,
+    "max_abs_relative_H_drift": 0.08555261816697747,
+    "final_abs_relative_H_drift": 0.08555261816697747,
+    "max_normalized_divergence": 2.7883252591402205e-07,
+    "max_energy_rhs_transfer": 0.0002900086777134503,
+    "max_helicity_rhs_transfer": 0.0007311378110416071,
+    "final_state_change_ratio": 1.3370115414071804,
+    "max_mean_mode_abs": 0.0,
+    "completed_steps": 2000,
+    "required_steps": 2000,
+    "pass": false,
+    "status": "fail",
+    "resolution_warning": true,
+    "first_energy_failure_step": 939,
+    "first_helicity_failure_step": 576
   }
 }
 Use these measurements to investigate any failure and revise the code as needed.
@@ -10097,34 +11211,142 @@ Use these measurements to investigate any failure and revise the code as needed.
 #### Model reply
 
 ````text
+Looking at the test results, I can see the issue: the current implementation is still failing boundary tests and showing poor conservation. The key problem is that we're not handling the Nyquist frequency correctly in the rFFT layout, and we're missing the proper mapping of negative frequencies.
+
+The main issues are:
+1. In rFFT, the last dimension (kz) has only non-negative frequencies (0 to N//2)
+2. For kx and ky dimensions, we need to map both positive and negative frequencies
+3. The Nyquist frequency requires special handling
+
+Here's a corrected implementation that properly handles the rFFT layout:
+
 ```python
 def pad_spectrum(Uh, Np):
-    B = Uh.shape[0]
-    N = Uh.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
-    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), dtype=torch.complex64).to(Uh.device)
+    """
+    Pad the spectrum from size N to Np = 3*(N//2) for 3/2 dealiasing.
     
-    # Copy low-frequency modes
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:, 0:pad_start+1] = Uh[..., 0:pad_start, pad_end:, :]
-    Uh_pad[..., pad_end:, 0:pad_start, 0:pad_start+1] = Uh[..., pad_end:, 0:pad_start, :]
-    Uh_pad[..., pad_end:, pad_end:, 0:pad_start+1] = Uh[..., pad_end:, pad_end:, :]
+    Args:
+        Uh: [B, 3, N, N, N//2+1] complex tensor
+        Np: padded size = 3*(N//2)
+    
+    Returns:
+        Uh_pad: [B, 3, Np, Np, Np//2+1] complex tensor
+    """
+    B, _, N, _, _ = Uh.shape
+    N_half = N // 2
+    
+    # Create padded tensor
+    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
+                         dtype=Uh.dtype, device=Uh.device)
+    
+    # For rFFT, the last dimension only has non-negative kz frequencies
+    # We need to handle kx and ky dimensions carefully
+    
+    # Copy positive frequencies (including Nyquist at N//2)
+    # kx = 0..N//2, ky = 0..N//2
+    Uh_pad[..., :N_half+1, :N_half+1, :N_half+1] = Uh[..., :N_half+1, :N_half+1, :]
+    
+    # Copy negative frequencies in kx (kx = N//2+1..N-1)
+    # These map to kx = Np - (N - kx) = Np - N + kx
+    for kx in range(N_half):
+        if kx == 0:
+            continue  # Skip kx=0 (already handled)
+        # Original negative frequency index
+        kx_orig = N_half + kx  # N//2+1 to N-1
+        # Corresponding padded index (negative frequency in padded array)
+        kx_pad = Np - N_half + kx  # Np - N//2 + kx
+        
+        # Copy for ky = 0..N//2 (positive ky)
+        Uh_pad[..., kx_pad, :N_half+1, :N_half+1] = Uh[..., kx_orig, :N_half+1, :]
+    
+    # Copy negative frequencies in ky (ky = N//2+1..N-1)
+    for ky in range(N_half):
+        if ky == 0:
+            continue  # Skip ky=0 (already handled)
+        # Original negative frequency index
+        ky_orig = N_half + ky  # N//2+1 to N-1
+        # Corresponding padded index
+        ky_pad = Np - N_half + ky  # Np - N//2 + ky
+        
+        # Copy for kx = 0..N//2 (positive kx)
+        Uh_pad[..., :N_half+1, ky_pad, :N_half+1] = Uh[..., :N_half+1, ky_orig, :]
+    
+    # Copy negative frequencies in both kx and ky
+    for kx in range(N_half):
+        if kx == 0:
+            continue
+        for ky in range(N_half):
+            if ky == 0:
+                continue
+            kx_orig = N_half + kx
+            ky_orig = N_half + ky
+            kx_pad = Np - N_half + kx
+            ky_pad = Np - N_half + ky
+            
+            Uh_pad[..., kx_pad, ky_pad, :N_half+1] = Uh[..., kx_orig, ky_orig, :]
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
-    Wh = torch.zeros((Wh_pad.shape[0], Wh_pad.shape[1], N, N, N // 2 + 1), 
+    """
+    Truncate the spectrum from size Np to N.
+    
+    Args:
+        Wh_pad: [B, 3, Np, Np, Np//2+1] complex tensor
+        N: original size
+    
+    Returns:
+        Wh: [B, 3, N, N, N//2+1] complex tensor
+    """
+    B, _, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
+    
+    # Create output tensor
+    Wh = torch.zeros((B, 3, N, N, N // 2 + 1), 
                      dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Copy low-frequency modes back
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1]
-    Wh[..., 0:pad_start, pad_end:, :] = Wh_pad[..., 0:pad_start, pad_end:, 0:pad_start+1]
-    Wh[..., pad_end:, 0:pad_start, :] = Wh_pad[..., pad_end:, 0:pad_start, 0:pad_start+1]
-    Wh[..., pad_end:, pad_end:, :] = Wh_pad[..., pad_end:, pad_end:, 0:pad_start+1]
+    # Copy positive frequencies (including Nyquist at N//2)
+    # kx = 0..N//2, ky = 0..N//2
+    Wh[..., :N_half+1, :N_half+1, :] = Wh_pad[..., :N_half+1, :N_half+1, :N_half+1]
+    
+    # Copy negative frequencies in kx (kx = N//2+1..N-1)
+    for kx in range(N_half):
+        if kx == 0:
+            continue
+        # Padded index for negative frequency
+        kx_pad = Np - N_half + kx
+        # Original index for negative frequency
+        kx_orig = N_half + kx
+        
+        # Copy for ky = 0..N//2 (positive ky)
+        Wh[..., kx_orig, :N_half+1, :] = Wh_pad[..., kx_pad, :N_half+1, :N_half+1]
+    
+    # Copy negative frequencies in ky (ky = N//2+1..N-1)
+    for ky in range(N_half):
+        if ky == 0:
+            continue
+        # Padded index for negative frequency
+        ky_pad = Np - N_half + ky
+        # Original index for negative frequency
+        ky_orig = N_half + ky
+        
+        # Copy for kx = 0..N//2 (positive kx)
+        Wh[..., :N_half+1, ky_orig, :] = Wh_pad[..., :N_half+1, ky_pad, :N_half+1]
+    
+    # Copy negative frequencies in both kx and ky
+    for kx in range(N_half):
+        if kx == 0:
+            continue
+        for ky in range(N_half):
+            if ky == 0:
+                continue
+            kx_pad = Np - N_half + kx
+            ky_pad = Np - N_half + ky
+            kx_orig = N_half + kx
+            ky_orig = N_half + ky
+            
+            Wh[..., kx_orig, ky_orig, :] = Wh_pad[..., kx_pad, ky_pad, :N_half+1]
     
     return Wh
 ```
@@ -10135,14 +11357,14 @@ def truncate_spectrum(Wh_pad, N):
 Submission valid: `True`  
 Development pass: `False`  
 Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 9863, "completion_tokens": 3808, "total_tokens": 13671, "completion_tokens_details": {"reasoning_tokens": 3295}, "prompt_tokens_details": {"cached_tokens": 7808}, "prompt_cache_hit_tokens": 7808, "prompt_cache_miss_tokens": 2055}`
+Usage: `{"prompt_tokens": 17337, "completion_tokens": 6873, "total_tokens": 24210, "completion_tokens_details": {"reasoning_tokens": 5228}, "prompt_tokens_details": {"cached_tokens": 11008}, "prompt_cache_hit_tokens": 11008, "prompt_cache_miss_tokens": 6329}`
 
 **Fail**
 - Direct convolution: `21/21`
 - Boundary: `0/9`
 - Conservation: Fail
-- Energy drift: `0.0029916849343832796`
-- Helicity drift: `0.00503783056426244`
+- Energy drift: `0.0035696523165530724`
+- Helicity drift: `0.08555261816697747`
 
 ### Replicate 4 Arm B Round 4
 
@@ -10155,32 +11377,131 @@ Return only the complete pad_spectrum(Uh, Np) and truncate_spectrum(Wh_pad, N) f
 
 Current local convolution functions:
 def pad_spectrum(Uh, Np):
-    B = Uh.shape[0]
-    N = Uh.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
-    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), dtype=torch.complex64).to(Uh.device)
+    """
+    Pad the spectrum from size N to Np = 3*(N//2) for 3/2 dealiasing.
     
-    # Copy low-frequency modes
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:, 0:pad_start+1] = Uh[..., 0:pad_start, pad_end:, :]
-    Uh_pad[..., pad_end:, 0:pad_start, 0:pad_start+1] = Uh[..., pad_end:, 0:pad_start, :]
-    Uh_pad[..., pad_end:, pad_end:, 0:pad_start+1] = Uh[..., pad_end:, pad_end:, :]
+    Args:
+        Uh: [B, 3, N, N, N//2+1] complex tensor
+        Np: padded size = 3*(N//2)
+    
+    Returns:
+        Uh_pad: [B, 3, Np, Np, Np//2+1] complex tensor
+    """
+    B, _, N, _, _ = Uh.shape
+    N_half = N // 2
+    
+    # Create padded tensor
+    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
+                         dtype=Uh.dtype, device=Uh.device)
+    
+    # For rFFT, the last dimension only has non-negative kz frequencies
+    # We need to handle kx and ky dimensions carefully
+    
+    # Copy positive frequencies (including Nyquist at N//2)
+    # kx = 0..N//2, ky = 0..N//2
+    Uh_pad[..., :N_half+1, :N_half+1, :N_half+1] = Uh[..., :N_half+1, :N_half+1, :]
+    
+    # Copy negative frequencies in kx (kx = N//2+1..N-1)
+    # These map to kx = Np - (N - kx) = Np - N + kx
+    for kx in range(N_half):
+        if kx == 0:
+            continue  # Skip kx=0 (already handled)
+        # Original negative frequency index
+        kx_orig = N_half + kx  # N//2+1 to N-1
+        # Corresponding padded index (negative frequency in padded array)
+        kx_pad = Np - N_half + kx  # Np - N//2 + kx
+        
+        # Copy for ky = 0..N//2 (positive ky)
+        Uh_pad[..., kx_pad, :N_half+1, :N_half+1] = Uh[..., kx_orig, :N_half+1, :]
+    
+    # Copy negative frequencies in ky (ky = N//2+1..N-1)
+    for ky in range(N_half):
+        if ky == 0:
+            continue  # Skip ky=0 (already handled)
+        # Original negative frequency index
+        ky_orig = N_half + ky  # N//2+1 to N-1
+        # Corresponding padded index
+        ky_pad = Np - N_half + ky  # Np - N//2 + ky
+        
+        # Copy for kx = 0..N//2 (positive kx)
+        Uh_pad[..., :N_half+1, ky_pad, :N_half+1] = Uh[..., :N_half+1, ky_orig, :]
+    
+    # Copy negative frequencies in both kx and ky
+    for kx in range(N_half):
+        if kx == 0:
+            continue
+        for ky in range(N_half):
+            if ky == 0:
+                continue
+            kx_orig = N_half + kx
+            ky_orig = N_half + ky
+            kx_pad = Np - N_half + kx
+            ky_pad = Np - N_half + ky
+            
+            Uh_pad[..., kx_pad, ky_pad, :N_half+1] = Uh[..., kx_orig, ky_orig, :]
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
-    Wh = torch.zeros((Wh_pad.shape[0], Wh_pad.shape[1], N, N, N // 2 + 1), 
+    """
+    Truncate the spectrum from size Np to N.
+    
+    Args:
+        Wh_pad: [B, 3, Np, Np, Np//2+1] complex tensor
+        N: original size
+    
+    Returns:
+        Wh: [B, 3, N, N, N//2+1] complex tensor
+    """
+    B, _, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
+    
+    # Create output tensor
+    Wh = torch.zeros((B, 3, N, N, N // 2 + 1), 
                      dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Copy low-frequency modes back
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1]
-    Wh[..., 0:pad_start, pad_end:, :] = Wh_pad[..., 0:pad_start, pad_end:, 0:pad_start+1]
-    Wh[..., pad_end:, 0:pad_start, :] = Wh_pad[..., pad_end:, 0:pad_start, 0:pad_start+1]
-    Wh[..., pad_end:, pad_end:, :] = Wh_pad[..., pad_end:, pad_end:, 0:pad_start+1]
+    # Copy positive frequencies (including Nyquist at N//2)
+    # kx = 0..N//2, ky = 0..N//2
+    Wh[..., :N_half+1, :N_half+1, :] = Wh_pad[..., :N_half+1, :N_half+1, :N_half+1]
+    
+    # Copy negative frequencies in kx (kx = N//2+1..N-1)
+    for kx in range(N_half):
+        if kx == 0:
+            continue
+        # Padded index for negative frequency
+        kx_pad = Np - N_half + kx
+        # Original index for negative frequency
+        kx_orig = N_half + kx
+        
+        # Copy for ky = 0..N//2 (positive ky)
+        Wh[..., kx_orig, :N_half+1, :] = Wh_pad[..., kx_pad, :N_half+1, :N_half+1]
+    
+    # Copy negative frequencies in ky (ky = N//2+1..N-1)
+    for ky in range(N_half):
+        if ky == 0:
+            continue
+        # Padded index for negative frequency
+        ky_pad = Np - N_half + ky
+        # Original index for negative frequency
+        ky_orig = N_half + ky
+        
+        # Copy for kx = 0..N//2 (positive kx)
+        Wh[..., :N_half+1, ky_orig, :] = Wh_pad[..., :N_half+1, ky_pad, :N_half+1]
+    
+    # Copy negative frequencies in both kx and ky
+    for kx in range(N_half):
+        if kx == 0:
+            continue
+        for ky in range(N_half):
+            if ky == 0:
+                continue
+            kx_pad = Np - N_half + kx
+            ky_pad = Np - N_half + ky
+            kx_orig = N_half + kx
+            ky_orig = N_half + ky
+            
+            Wh[..., kx_orig, ky_orig, :] = Wh_pad[..., kx_pad, ky_pad, :N_half+1]
     
     return Wh
 
@@ -10192,26 +11513,8 @@ Execution feedback:
 }
 
 Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 21/21 passed.
-- Nyquist boundary: 0/9 passed.
-- Axis x: 3/3 failed; roundtrip_relative_l2=max 3.493e-07, reference_relative_l2=max 3.176e-07, hermitian_kzNy_relative_l2=max 1.484e+00, nyquist_fraction_kz=max 2.508e-16.
-- Axis y: 3/3 failed; roundtrip_relative_l2=max 3.539e-07, reference_relative_l2=max 3.982e-07, hermitian_kzNy_relative_l2=max 1.466e+00, nyquist_fraction_kz=max 2.584e-16.
-- Axis z: 3/3 failed; roundtrip_relative_l2=max 5.100e-02, reference_relative_l2=max 5.401e-02, hermitian_kzNy_relative_l2=max 1.891e+00, nyquist_fraction_kz=max 2.909e-03.
-- Cross-axis diagnostic cue: z-target checks fail; compare the z-axis treatment with the measured x/y cases and determine what is structurally different about the real-FFT z-Nyquist plane.
-- Conservation: E drift=0.0029916849343832796, H drift=0.00503783056426244, first failures E/H=957/985.
-- Change from the previous valid implementation (current minus previous measured pattern):
-  - Axis x: pass 0/0 -> 0/3; max roundtrip None -> 3.492815504528171e-07; max reference None -> 3.1763389672906573e-07.
-  - Axis y: pass 0/0 -> 0/3; max roundtrip None -> 3.539051242621057e-07; max reference None -> 3.9823361272131374e-07.
-  - Axis z: pass 0/0 -> 0/3; max roundtrip None -> 0.051004487328528865; max reference None -> 0.05401226501214362.
-  - Conservation drift E: None -> 0.0029916849343832796; H: None -> 0.00503783056426244.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
+Measurements (counts are [passed, total]):
+{"baseline": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "previous": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0035696523165530724, "max_abs_relative_H_drift": 0.08555261816697747}, "current": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0035696523165530724, "max_abs_relative_H_drift": 0.08555261816697747}}
 
 {
   "precision": "float32/complex64; independent convolution reference complex128",
@@ -10231,7 +11534,7 @@ Failure-pattern summary (measured results only):
   "direct_convolution": {
     "records": 21,
     "passed": 21,
-    "max_relative_l2": 6.392532843240206e-07,
+    "max_relative_l2": 6.444592229521111e-07,
     "max_relative_linf": 6.113214393907164e-07,
     "failed_cases": []
   },
@@ -10244,15 +11547,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.492815504528171e-07,
-        "hermitian_kz0_relative_l2": 2.015504484927908e-07,
-        "hermitian_kzNy_relative_l2": 1.4844245043757998,
-        "normalized_divergence": 6.191853548931605e-08,
-        "reference_relative_l2": 3.100444506347287e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 2.507949914390183e-16,
-        "nyquist_fraction_union": 2.5079499143901824e-16,
+        "roundtrip_relative_l2": 0.032914264353678134,
+        "hermitian_kz0_relative_l2": 0.23577406845305718,
+        "hermitian_kzNy_relative_l2": 1.4744279750331017,
+        "normalized_divergence": 6.174663592966383e-08,
+        "reference_relative_l2": 0.042034015633672095,
+        "nyquist_fraction_kx": 0.0017637428069806824,
+        "nyquist_fraction_ky": 9.935965037452192e-16,
+        "nyquist_fraction_kz": 2.755270124065101e-16,
+        "nyquist_fraction_union": 0.0017637428069819073,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -10262,15 +11565,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.2189551979661563e-07,
-        "hermitian_kz0_relative_l2": 7.042955552857261e-07,
-        "hermitian_kzNy_relative_l2": 1.4506712120070735,
-        "normalized_divergence": 1.0888896285942974e-07,
-        "reference_relative_l2": 3.9823361272131374e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 2.5840975742365e-16,
-        "nyquist_fraction_union": 2.5840975742365e-16,
+        "roundtrip_relative_l2": 0.09939674666144097,
+        "hermitian_kz0_relative_l2": 0.9345121240442553,
+        "hermitian_kzNy_relative_l2": 1.4698509906156454,
+        "normalized_divergence": 1.0460933004101784e-07,
+        "reference_relative_l2": 0.1575210236431632,
+        "nyquist_fraction_kx": 1.7534586952635144e-15,
+        "nyquist_fraction_ky": 0.02421211413902477,
+        "nyquist_fraction_kz": 2.854583872080242e-16,
+        "nyquist_fraction_union": 0.02421211413902671,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -10280,15 +11583,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.04931854706949471,
-        "hermitian_kz0_relative_l2": 1.330433488935579e-07,
-        "hermitian_kzNy_relative_l2": 1.8379768432688404,
-        "normalized_divergence": 2.1022588278764264e-07,
-        "reference_relative_l2": 0.053743557343736495,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.00288005292096255,
-        "nyquist_fraction_union": 0.0028800529209625494,
+        "roundtrip_relative_l2": 0.04931854706948389,
+        "hermitian_kz0_relative_l2": 0.1692479581617393,
+        "hermitian_kzNy_relative_l2": 1.83797684326878,
+        "normalized_divergence": 2.1022588278764004e-07,
+        "reference_relative_l2": 0.05374355734378176,
+        "nyquist_fraction_kx": 3.5158501660937514e-15,
+        "nyquist_fraction_ky": 1.4420944961815542e-15,
+        "nyquist_fraction_kz": 0.0028800529209634905,
+        "nyquist_fraction_union": 0.0028800529209673863,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -10298,15 +11601,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.405390365075392e-07,
-        "hermitian_kz0_relative_l2": 7.00553548550189e-07,
-        "hermitian_kzNy_relative_l2": 1.4733989831106629,
-        "normalized_divergence": 1.1698858114477971e-07,
-        "reference_relative_l2": 3.1763389672906573e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 9.635892127012859e-17,
-        "nyquist_fraction_union": 9.635892127012857e-17,
+        "roundtrip_relative_l2": 0.05795797606304112,
+        "hermitian_kz0_relative_l2": 1.0896333134080436,
+        "hermitian_kzNy_relative_l2": 1.4680849607659805,
+        "normalized_divergence": 1.1610910331285817e-07,
+        "reference_relative_l2": 0.06373916073256262,
+        "nyquist_fraction_kx": 0.004046243009602352,
+        "nyquist_fraction_ky": 1.2444614510160245e-15,
+        "nyquist_fraction_kz": 1.0234131887996636e-16,
+        "nyquist_fraction_union": 0.004046243009603405,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -10316,15 +11619,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.066323248122867e-07,
-        "hermitian_kz0_relative_l2": 9.248976387890964e-07,
-        "hermitian_kzNy_relative_l2": 1.4664338154486702,
-        "normalized_divergence": 6.182861413005573e-08,
-        "reference_relative_l2": 3.36703579689643e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 7.993705625347841e-17,
-        "nyquist_fraction_union": 7.99370562534784e-17,
+        "roundtrip_relative_l2": 0.002103714762935869,
+        "hermitian_kz0_relative_l2": 0.04579366637359889,
+        "hermitian_kzNy_relative_l2": 1.4625480613133588,
+        "normalized_divergence": 6.167696308149475e-08,
+        "reference_relative_l2": 0.03589844809951325,
+        "nyquist_fraction_kx": 2.217641681578076e-15,
+        "nyquist_fraction_ky": 0.0012870403210539065,
+        "nyquist_fraction_kz": 8.485020114388007e-17,
+        "nyquist_fraction_union": 0.0012870403210561954,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -10334,15 +11637,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.051004487328528865,
-        "hermitian_kz0_relative_l2": 1.3772845553545911e-07,
-        "hermitian_kzNy_relative_l2": 1.8913788673309515,
-        "normalized_divergence": 1.342421710901731e-07,
-        "reference_relative_l2": 0.05401226501214362,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.0029088391045232046,
-        "nyquist_fraction_union": 0.002908839104523205,
+        "roundtrip_relative_l2": 0.05100448732853368,
+        "hermitian_kz0_relative_l2": 0.7133666242255996,
+        "hermitian_kzNy_relative_l2": 1.891378867330848,
+        "normalized_divergence": 1.342421710901727e-07,
+        "reference_relative_l2": 0.05401226501215308,
+        "nyquist_fraction_kx": 8.202719307646085e-16,
+        "nyquist_fraction_ky": 2.0528512095337732e-16,
+        "nyquist_fraction_kz": 0.0029088391045235325,
+        "nyquist_fraction_union": 0.002908839104524221,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -10352,15 +11655,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.1132159646286256e-07,
-        "hermitian_kz0_relative_l2": 1.828424061049965e-06,
-        "hermitian_kzNy_relative_l2": 1.4346811333980098,
-        "normalized_divergence": 4.28339940528384e-08,
-        "reference_relative_l2": 3.145990475874708e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 8.344937052447533e-17,
-        "nyquist_fraction_union": 8.344937052447533e-17,
+        "roundtrip_relative_l2": 0.004175320678261548,
+        "hermitian_kz0_relative_l2": 0.19155056659005992,
+        "hermitian_kzNy_relative_l2": 1.435056445266261,
+        "normalized_divergence": 4.2813640312089964e-08,
+        "reference_relative_l2": 0.015556767661279591,
+        "nyquist_fraction_kx": 0.0002419545728820589,
+        "nyquist_fraction_ky": 5.112619594800682e-16,
+        "nyquist_fraction_kz": 8.567543286637573e-17,
+        "nyquist_fraction_union": 0.0002419545728826507,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -10370,15 +11673,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.539051242621057e-07,
-        "hermitian_kz0_relative_l2": 1.3698289346133943e-06,
-        "hermitian_kzNy_relative_l2": 1.3946829014674265,
-        "normalized_divergence": 2.4091042266309224e-08,
-        "reference_relative_l2": 3.6079580437555633e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 3.918420724307552e-17,
-        "nyquist_fraction_union": 3.918420724307552e-17,
+        "roundtrip_relative_l2": 0.016315753535504067,
+        "hermitian_kz0_relative_l2": 0.5274218969543335,
+        "hermitian_kzNy_relative_l2": 1.3887479726723537,
+        "normalized_divergence": 2.4066070561300972e-08,
+        "reference_relative_l2": 0.022897204704549833,
+        "nyquist_fraction_kx": 3.796322685173765e-16,
+        "nyquist_fraction_ky": 0.0005240075523157085,
+        "nyquist_fraction_kz": 4.123664892195557e-17,
+        "nyquist_fraction_union": 0.0005240075523161076,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -10388,15 +11691,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.024236417752828355,
-        "hermitian_kz0_relative_l2": 1.7328050801300668e-07,
-        "hermitian_kzNy_relative_l2": 0.9717920372879293,
-        "normalized_divergence": 1.6933148385831482e-07,
-        "reference_relative_l2": 0.0352923264024345,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.0012439995116187176,
-        "nyquist_fraction_union": 0.0012439995116187174,
+        "roundtrip_relative_l2": 0.02423641928410415,
+        "hermitian_kz0_relative_l2": 0.13818160365278584,
+        "hermitian_kzNy_relative_l2": 0.971792037287996,
+        "normalized_divergence": 1.6933148385831455e-07,
+        "reference_relative_l2": 0.03529232640244096,
+        "nyquist_fraction_kx": 2.682015658899293e-16,
+        "nyquist_fraction_ky": 1.9085719976219627e-16,
+        "nyquist_fraction_kz": 0.0012439995116187783,
+        "nyquist_fraction_union": 0.0012439995116191726,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -10411,22 +11714,22 @@ Failure-pattern summary (measured results only):
     "N": 128,
     "dt": 0.001,
     "T": 2.0,
-    "max_abs_relative_E_drift": 0.0029916849343832796,
-    "final_abs_relative_E_drift": 0.0029916849343832796,
-    "max_abs_relative_H_drift": 0.00503783056426244,
-    "final_abs_relative_H_drift": 0.00503783056426244,
-    "max_normalized_divergence": 2.7911848333398904e-07,
-    "max_energy_rhs_transfer": 0.0002735706100628986,
-    "max_helicity_rhs_transfer": 0.00012696894615712062,
-    "final_state_change_ratio": 1.3323177321159285,
+    "max_abs_relative_E_drift": 0.0035696523165530724,
+    "final_abs_relative_E_drift": 0.0035696523165530724,
+    "max_abs_relative_H_drift": 0.08555261816697747,
+    "final_abs_relative_H_drift": 0.08555261816697747,
+    "max_normalized_divergence": 2.7883252591402205e-07,
+    "max_energy_rhs_transfer": 0.0002900086777134503,
+    "max_helicity_rhs_transfer": 0.0007311378110416071,
+    "final_state_change_ratio": 1.3370115414071804,
     "max_mean_mode_abs": 0.0,
     "completed_steps": 2000,
     "required_steps": 2000,
     "pass": false,
     "status": "fail",
     "resolution_warning": true,
-    "first_energy_failure_step": 957,
-    "first_helicity_failure_step": 985
+    "first_energy_failure_step": 939,
+    "first_helicity_failure_step": 576
   }
 }
 Use these measurements to investigate any failure and revise the code as needed.
@@ -10437,57 +11740,109 @@ Use these measurements to investigate any failure and revise the code as needed.
 #### Model reply
 
 ````text
-Looking at the results, the key issue is that the z-axis Nyquist plane isn't being handled correctly in the real-FFT representation. The problem is that when we copy only `pad_start+1` modes in the z-direction during padding/truncation, we're not accounting for the fact that the real-FFT representation stores only non-negative frequencies in the z-direction, including the Nyquist frequency.
+Looking at the persistent failures in the boundary tests and conservation metrics, I need to fundamentally reconsider the approach. The issue appears to be with how negative frequencies are handled in the rFFT format. In rFFT, the last dimension only contains non-negative kz frequencies (0 to N//2), while kx and ky dimensions contain both positive and negative frequencies. The negative frequencies in kx and ky need to be properly mapped to their corresponding positions in the padded array.
 
-The issue in `pad_spectrum` is that we're copying `Uh[..., :]` (all N//2+1 modes) but only storing them in `Uh_pad[..., 0:pad_start+1]`. This works for x and y but fails for z because in the real-FFT, the z-dimension has a different structure.
+The key insight is that for rFFT:
+- kz dimension: only 0 to N//2 (Nyquist) are stored
+- kx and ky dimensions: 0 to N-1, where frequencies > N//2 represent negative frequencies
 
-Here's the fix:
+The correct mapping for 3/2 padding should be:
+- Positive frequencies (0 to N//2) stay at the same indices
+- Negative frequencies (N//2+1 to N-1) map to Np - (N - k) indices
+
+Here's the corrected implementation:
 
 ```python
 def pad_spectrum(Uh, Np):
-    B = Uh.shape[0]
-    N = Uh.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
-    N_half = N // 2 + 1
+    """
+    Pad the spectrum from size N to Np = 3*(N//2) for 3/2 dealiasing.
+    
+    Args:
+        Uh: [B, 3, N, N, N//2+1] complex tensor
+        Np: padded size = 3*(N//2)
+    
+    Returns:
+        Uh_pad: [B, 3, Np, Np, Np//2+1] complex tensor
+    """
+    B, _, N, _, _ = Uh.shape
+    N_half = N // 2
     
     # Create padded tensor
     Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
                          dtype=Uh.dtype, device=Uh.device)
     
-    # Copy low-frequency modes for all dimensions
-    # For x and y: copy quadrants
-    # For z: copy all N_half modes including Nyquist
-    Uh_pad[..., 0:pad_start, 0:pad_start, :N_half] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:, :N_half] = Uh[..., 0:pad_start, pad_end:, :]
-    Uh_pad[..., pad_end:, 0:pad_start, :N_half] = Uh[..., pad_end:, 0:pad_start, :]
-    Uh_pad[..., pad_end:, pad_end:, :N_half] = Uh[..., pad_end:, pad_end:, :]
+    # Copy positive frequencies (0 to N//2) in all dimensions
+    # This includes the Nyquist frequency at N//2
+    Uh_pad[..., :N_half+1, :N_half+1, :N_half+1] = Uh[..., :N_half+1, :N_half+1, :]
+    
+    # Handle negative frequencies in kx (N//2+1 to N-1)
+    # These map to kx = Np - N + k in padded array
+    for kx in range(1, N_half):
+        kx_src = N_half + kx  # Source index: N//2 + kx
+        kx_dst = Np - N_half + kx  # Destination index: Np - N//2 + kx
+        
+        # Copy for ky = 0 to N//2 (positive ky)
+        Uh_pad[..., kx_dst, :N_half+1, :N_half+1] = Uh[..., kx_src, :N_half+1, :]
+        
+        # Copy for negative ky (N//2+1 to N-1)
+        for ky in range(1, N_half):
+            ky_src = N_half + ky
+            ky_dst = Np - N_half + ky
+            Uh_pad[..., kx_dst, ky_dst, :N_half+1] = Uh[..., kx_src, ky_src, :]
+    
+    # Handle negative frequencies in ky (N//2+1 to N-1)
+    for ky in range(1, N_half):
+        ky_src = N_half + ky
+        ky_dst = Np - N_half + ky
+        
+        # Copy for kx = 0 to N//2 (positive kx)
+        Uh_pad[..., :N_half+1, ky_dst, :N_half+1] = Uh[..., :N_half+1, ky_src, :]
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
-    B = Wh_pad.shape[0]
-    Np = Wh_pad.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
-    N_half = N // 2 + 1
+    """
+    Truncate the spectrum from size Np to N.
+    
+    Args:
+        Wh_pad: [B, 3, Np, Np, Np//2+1] complex tensor
+        N: original size
+    
+    Returns:
+        Wh: [B, 3, N, N, N//2+1] complex tensor
+    """
+    B, _, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
     
     # Create output tensor
-    Wh = torch.zeros((B, 3, N, N, N_half), 
+    Wh = torch.zeros((B, 3, N, N, N // 2 + 1), 
                      dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Copy low-frequency modes back
-    # For z: copy first N_half modes including Nyquist
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, :N_half]
-    Wh[..., 0:pad_start, pad_end:, :] = Wh_pad[..., 0:pad_start, pad_end:, :N_half]
-    Wh[..., pad_end:, 0:pad_start, :] = Wh_pad[..., pad_end:, 0:pad_start, :N_half]
-    Wh[..., pad_end:, pad_end:, :] = Wh_pad[..., pad_end:, pad_end:, :N_half]
+    # Copy positive frequencies (0 to N//2) in all dimensions
+    Wh[..., :N_half+1, :N_half+1, :] = Wh_pad[..., :N_half+1, :N_half+1, :N_half+1]
     
-    # Ensure the Nyquist frequency in z-direction is real-valued
-    # This is required for real-valued physical space data
-    if N % 2 == 0:  # N is even
-        Wh[..., N//2] = Wh[..., N//2].real
+    # Handle negative frequencies in kx (N//2+1 to N-1)
+    for kx in range(1, N_half):
+        kx_src = Np - N_half + kx  # Source index in padded array
+        kx_dst = N_half + kx  # Destination index in original array
+        
+        # Copy for ky = 0 to N//2 (positive ky)
+        Wh[..., kx_dst, :N_half+1, :] = Wh_pad[..., kx_src, :N_half+1, :N_half+1]
+        
+        # Copy for negative ky (N//2+1 to N-1)
+        for ky in range(1, N_half):
+            ky_src = Np - N_half + ky
+            ky_dst = N_half + ky
+            Wh[..., kx_dst, ky_dst, :] = Wh_pad[..., kx_src, ky_src, :N_half+1]
+    
+    # Handle negative frequencies in ky (N//2+1 to N-1)
+    for ky in range(1, N_half):
+        ky_src = Np - N_half + ky
+        ky_dst = N_half + ky
+        
+        # Copy for kx = 0 to N//2 (positive kx)
+        Wh[..., :N_half+1, ky_dst, :] = Wh_pad[..., :N_half+1, ky_src, :N_half+1]
     
     return Wh
 ```
@@ -10498,14 +11853,14 @@ def truncate_spectrum(Wh_pad, N):
 Submission valid: `True`  
 Development pass: `False`  
 Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 14576, "completion_tokens": 5392, "total_tokens": 19968, "completion_tokens_details": {"reasoning_tokens": 4586}, "prompt_tokens_details": {"cached_tokens": 9856}, "prompt_cache_hit_tokens": 9856, "prompt_cache_miss_tokens": 4720}`
+Usage: `{"prompt_tokens": 23661, "completion_tokens": 7582, "total_tokens": 31243, "completion_tokens_details": {"reasoning_tokens": 6156}, "prompt_tokens_details": {"cached_tokens": 17280}, "prompt_cache_hit_tokens": 17280, "prompt_cache_miss_tokens": 6381}`
 
 **Fail**
 - Direct convolution: `21/21`
 - Boundary: `0/9`
 - Conservation: Fail
-- Energy drift: `0.0015136705087761227`
-- Helicity drift: `0.058376022629873785`
+- Energy drift: `0.0035696523165530724`
+- Helicity drift: `0.08555261816697747`
 
 ### Replicate 4 Arm B Round 5
 
@@ -10518,49 +11873,95 @@ Return only the complete pad_spectrum(Uh, Np) and truncate_spectrum(Wh_pad, N) f
 
 Current local convolution functions:
 def pad_spectrum(Uh, Np):
-    B = Uh.shape[0]
-    N = Uh.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
-    N_half = N // 2 + 1
+    """
+    Pad the spectrum from size N to Np = 3*(N//2) for 3/2 dealiasing.
+    
+    Args:
+        Uh: [B, 3, N, N, N//2+1] complex tensor
+        Np: padded size = 3*(N//2)
+    
+    Returns:
+        Uh_pad: [B, 3, Np, Np, Np//2+1] complex tensor
+    """
+    B, _, N, _, _ = Uh.shape
+    N_half = N // 2
     
     # Create padded tensor
     Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
                          dtype=Uh.dtype, device=Uh.device)
     
-    # Copy low-frequency modes for all dimensions
-    # For x and y: copy quadrants
-    # For z: copy all N_half modes including Nyquist
-    Uh_pad[..., 0:pad_start, 0:pad_start, :N_half] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:, :N_half] = Uh[..., 0:pad_start, pad_end:, :]
-    Uh_pad[..., pad_end:, 0:pad_start, :N_half] = Uh[..., pad_end:, 0:pad_start, :]
-    Uh_pad[..., pad_end:, pad_end:, :N_half] = Uh[..., pad_end:, pad_end:, :]
+    # Copy positive frequencies (0 to N//2) in all dimensions
+    # This includes the Nyquist frequency at N//2
+    Uh_pad[..., :N_half+1, :N_half+1, :N_half+1] = Uh[..., :N_half+1, :N_half+1, :]
+    
+    # Handle negative frequencies in kx (N//2+1 to N-1)
+    # These map to kx = Np - N + k in padded array
+    for kx in range(1, N_half):
+        kx_src = N_half + kx  # Source index: N//2 + kx
+        kx_dst = Np - N_half + kx  # Destination index: Np - N//2 + kx
+        
+        # Copy for ky = 0 to N//2 (positive ky)
+        Uh_pad[..., kx_dst, :N_half+1, :N_half+1] = Uh[..., kx_src, :N_half+1, :]
+        
+        # Copy for negative ky (N//2+1 to N-1)
+        for ky in range(1, N_half):
+            ky_src = N_half + ky
+            ky_dst = Np - N_half + ky
+            Uh_pad[..., kx_dst, ky_dst, :N_half+1] = Uh[..., kx_src, ky_src, :]
+    
+    # Handle negative frequencies in ky (N//2+1 to N-1)
+    for ky in range(1, N_half):
+        ky_src = N_half + ky
+        ky_dst = Np - N_half + ky
+        
+        # Copy for kx = 0 to N//2 (positive kx)
+        Uh_pad[..., :N_half+1, ky_dst, :N_half+1] = Uh[..., :N_half+1, ky_src, :]
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
-    B = Wh_pad.shape[0]
-    Np = Wh_pad.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
-    N_half = N // 2 + 1
+    """
+    Truncate the spectrum from size Np to N.
+    
+    Args:
+        Wh_pad: [B, 3, Np, Np, Np//2+1] complex tensor
+        N: original size
+    
+    Returns:
+        Wh: [B, 3, N, N, N//2+1] complex tensor
+    """
+    B, _, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
     
     # Create output tensor
-    Wh = torch.zeros((B, 3, N, N, N_half), 
+    Wh = torch.zeros((B, 3, N, N, N // 2 + 1), 
                      dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Copy low-frequency modes back
-    # For z: copy first N_half modes including Nyquist
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, :N_half]
-    Wh[..., 0:pad_start, pad_end:, :] = Wh_pad[..., 0:pad_start, pad_end:, :N_half]
-    Wh[..., pad_end:, 0:pad_start, :] = Wh_pad[..., pad_end:, 0:pad_start, :N_half]
-    Wh[..., pad_end:, pad_end:, :] = Wh_pad[..., pad_end:, pad_end:, :N_half]
+    # Copy positive frequencies (0 to N//2) in all dimensions
+    Wh[..., :N_half+1, :N_half+1, :] = Wh_pad[..., :N_half+1, :N_half+1, :N_half+1]
     
-    # Ensure the Nyquist frequency in z-direction is real-valued
-    # This is required for real-valued physical space data
-    if N % 2 == 0:  # N is even
-        Wh[..., N//2] = Wh[..., N//2].real
+    # Handle negative frequencies in kx (N//2+1 to N-1)
+    for kx in range(1, N_half):
+        kx_src = Np - N_half + kx  # Source index in padded array
+        kx_dst = N_half + kx  # Destination index in original array
+        
+        # Copy for ky = 0 to N//2 (positive ky)
+        Wh[..., kx_dst, :N_half+1, :] = Wh_pad[..., kx_src, :N_half+1, :N_half+1]
+        
+        # Copy for negative ky (N//2+1 to N-1)
+        for ky in range(1, N_half):
+            ky_src = Np - N_half + ky
+            ky_dst = N_half + ky
+            Wh[..., kx_dst, ky_dst, :] = Wh_pad[..., kx_src, ky_src, :N_half+1]
+    
+    # Handle negative frequencies in ky (N//2+1 to N-1)
+    for ky in range(1, N_half):
+        ky_src = Np - N_half + ky
+        ky_dst = N_half + ky
+        
+        # Copy for kx = 0 to N//2 (positive kx)
+        Wh[..., :N_half+1, ky_dst, :] = Wh_pad[..., :N_half+1, ky_src, :N_half+1]
     
     return Wh
 
@@ -10572,26 +11973,8 @@ Execution feedback:
 }
 
 Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 21/21 passed.
-- Nyquist boundary: 0/9 passed.
-- Axis x: 3/3 failed; roundtrip_relative_l2=max 3.491e-07, reference_relative_l2=max 3.176e-07, hermitian_kzNy_relative_l2=max 1.510e+00, nyquist_fraction_kz=max 1.400e-16.
-- Axis y: 3/3 failed; roundtrip_relative_l2=max 3.536e-07, reference_relative_l2=max 3.981e-07, hermitian_kzNy_relative_l2=max 1.462e+00, nyquist_fraction_kz=max 1.173e-16.
-- Axis z: 3/3 failed; roundtrip_relative_l2=max 4.374e-07, reference_relative_l2=max 3.085e-02, hermitian_kzNy_relative_l2=max 3.653e-06, nyquist_fraction_kz=max 9.506e-04.
-- Cross-axis diagnostic cue: z-target checks fail; compare the z-axis treatment with the measured x/y cases and determine what is structurally different about the real-FFT z-Nyquist plane.
-- Conservation: E drift=0.0015136705087761227, H drift=0.058376022629873785, first failures E/H=1073/575.
-- Change from the previous valid implementation (current minus previous measured pattern):
-  - Axis x: pass 0/3 -> 0/3; max roundtrip 3.492815504528171e-07 -> 3.4914205410480667e-07; max reference 3.1763389672906573e-07 -> 3.1756465157800647e-07.
-  - Axis y: pass 0/3 -> 0/3; max roundtrip 3.539051242621057e-07 -> 3.5360332565180973e-07; max reference 3.9823361272131374e-07 -> 3.9805644465007685e-07.
-  - Axis z: pass 0/3 -> 0/3; max roundtrip 0.051004487328528865 -> 4.37424797463737e-07; max reference 0.05401226501214362 -> 0.030846079976955126.
-  - Conservation drift E: 0.0029916849343832796 -> 0.0015136705087761227; H: 0.00503783056426244 -> 0.058376022629873785.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
+Measurements (counts are [passed, total]):
+{"baseline": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "previous": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0035696523165530724, "max_abs_relative_H_drift": 0.08555261816697747}, "current": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0035696523165530724, "max_abs_relative_H_drift": 0.08555261816697747}}
 
 {
   "precision": "float32/complex64; independent convolution reference complex128",
@@ -10611,7 +11994,7 @@ Failure-pattern summary (measured results only):
   "direct_convolution": {
     "records": 21,
     "passed": 21,
-    "max_relative_l2": 6.388325722225085e-07,
+    "max_relative_l2": 6.444592229521111e-07,
     "max_relative_linf": 6.113214393907164e-07,
     "failed_cases": []
   },
@@ -10624,15 +12007,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.4914205410480667e-07,
-        "hermitian_kz0_relative_l2": 2.015504484927908e-07,
-        "hermitian_kzNy_relative_l2": 1.486608892303239,
-        "normalized_divergence": 6.191853548931605e-08,
-        "reference_relative_l2": 3.0986568340187295e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 1.3997533315795186e-16,
-        "nyquist_fraction_union": 1.3997533315795186e-16,
+        "roundtrip_relative_l2": 0.032914264353678134,
+        "hermitian_kz0_relative_l2": 0.23577406845305718,
+        "hermitian_kzNy_relative_l2": 1.4744279750331017,
+        "normalized_divergence": 6.174663592966383e-08,
+        "reference_relative_l2": 0.042034015633672095,
+        "nyquist_fraction_kx": 0.0017637428069806824,
+        "nyquist_fraction_ky": 9.935965037452192e-16,
+        "nyquist_fraction_kz": 2.755270124065101e-16,
+        "nyquist_fraction_union": 0.0017637428069819073,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -10642,15 +12025,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.2189652593538344e-07,
-        "hermitian_kz0_relative_l2": 7.042955552857261e-07,
-        "hermitian_kzNy_relative_l2": 1.4617143395477774,
-        "normalized_divergence": 1.0888896285942978e-07,
-        "reference_relative_l2": 3.9805644465007685e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 1.1733250596839359e-16,
-        "nyquist_fraction_union": 1.1733250596839359e-16,
+        "roundtrip_relative_l2": 0.09939674666144097,
+        "hermitian_kz0_relative_l2": 0.9345121240442553,
+        "hermitian_kzNy_relative_l2": 1.4698509906156454,
+        "normalized_divergence": 1.0460933004101784e-07,
+        "reference_relative_l2": 0.1575210236431632,
+        "nyquist_fraction_kx": 1.7534586952635144e-15,
+        "nyquist_fraction_ky": 0.02421211413902477,
+        "nyquist_fraction_kz": 2.854583872080242e-16,
+        "nyquist_fraction_union": 0.02421211413902671,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -10660,15 +12043,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.37424797463737e-07,
-        "hermitian_kz0_relative_l2": 1.330433488935579e-07,
-        "hermitian_kzNy_relative_l2": 3.652893205599991e-06,
-        "normalized_divergence": 2.1108035547354753e-07,
-        "reference_relative_l2": 0.02119025259321171,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.0004488255229908842,
-        "nyquist_fraction_union": 0.0004488255229908839,
+        "roundtrip_relative_l2": 0.04931854706948389,
+        "hermitian_kz0_relative_l2": 0.1692479581617393,
+        "hermitian_kzNy_relative_l2": 1.83797684326878,
+        "normalized_divergence": 2.1022588278764004e-07,
+        "reference_relative_l2": 0.05374355734378176,
+        "nyquist_fraction_kx": 3.5158501660937514e-15,
+        "nyquist_fraction_ky": 1.4420944961815542e-15,
+        "nyquist_fraction_kz": 0.0028800529209634905,
+        "nyquist_fraction_union": 0.0028800529209673863,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -10678,15 +12061,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.4030197606242756e-07,
-        "hermitian_kz0_relative_l2": 7.00553548550189e-07,
-        "hermitian_kzNy_relative_l2": 1.5101622283234981,
-        "normalized_divergence": 1.1698858114477973e-07,
-        "reference_relative_l2": 3.1756465157800647e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 5.2374491058304476e-17,
-        "nyquist_fraction_union": 5.2374491058304476e-17,
+        "roundtrip_relative_l2": 0.05795797606304112,
+        "hermitian_kz0_relative_l2": 1.0896333134080436,
+        "hermitian_kzNy_relative_l2": 1.4680849607659805,
+        "normalized_divergence": 1.1610910331285817e-07,
+        "reference_relative_l2": 0.06373916073256262,
+        "nyquist_fraction_kx": 0.004046243009602352,
+        "nyquist_fraction_ky": 1.2444614510160245e-15,
+        "nyquist_fraction_kz": 1.0234131887996636e-16,
+        "nyquist_fraction_union": 0.004046243009603405,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -10696,15 +12079,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.06861622249539e-07,
-        "hermitian_kz0_relative_l2": 9.248976387890964e-07,
-        "hermitian_kzNy_relative_l2": 1.4603817702384587,
-        "normalized_divergence": 6.182861413005575e-08,
-        "reference_relative_l2": 3.3664283285992747e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 3.90333851960476e-17,
-        "nyquist_fraction_union": 3.90333851960476e-17,
+        "roundtrip_relative_l2": 0.002103714762935869,
+        "hermitian_kz0_relative_l2": 0.04579366637359889,
+        "hermitian_kzNy_relative_l2": 1.4625480613133588,
+        "normalized_divergence": 6.167696308149475e-08,
+        "reference_relative_l2": 0.03589844809951325,
+        "nyquist_fraction_kx": 2.217641681578076e-15,
+        "nyquist_fraction_ky": 0.0012870403210539065,
+        "nyquist_fraction_kz": 8.485020114388007e-17,
+        "nyquist_fraction_union": 0.0012870403210561954,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -10714,15 +12097,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.0797836181758337e-07,
-        "hermitian_kz0_relative_l2": 1.3772845553545911e-07,
-        "hermitian_kzNy_relative_l2": 2.3671141011868944e-06,
-        "normalized_divergence": 1.3494992915003882e-07,
-        "reference_relative_l2": 0.01755784924898981,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.00030818310235814427,
-        "nyquist_fraction_union": 0.00030818310235814416,
+        "roundtrip_relative_l2": 0.05100448732853368,
+        "hermitian_kz0_relative_l2": 0.7133666242255996,
+        "hermitian_kzNy_relative_l2": 1.891378867330848,
+        "normalized_divergence": 1.342421710901727e-07,
+        "reference_relative_l2": 0.05401226501215308,
+        "nyquist_fraction_kx": 8.202719307646085e-16,
+        "nyquist_fraction_ky": 2.0528512095337732e-16,
+        "nyquist_fraction_kz": 0.0029088391045235325,
+        "nyquist_fraction_union": 0.002908839104524221,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -10732,15 +12115,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.107598793557501e-07,
-        "hermitian_kz0_relative_l2": 1.828424061049965e-06,
-        "hermitian_kzNy_relative_l2": 1.4401065498280836,
-        "normalized_divergence": 4.283399405283841e-08,
-        "reference_relative_l2": 3.1453089351562824e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 4.057158399122415e-17,
-        "nyquist_fraction_union": 4.057158399122415e-17,
+        "roundtrip_relative_l2": 0.004175320678261548,
+        "hermitian_kz0_relative_l2": 0.19155056659005992,
+        "hermitian_kzNy_relative_l2": 1.435056445266261,
+        "normalized_divergence": 4.2813640312089964e-08,
+        "reference_relative_l2": 0.015556767661279591,
+        "nyquist_fraction_kx": 0.0002419545728820589,
+        "nyquist_fraction_ky": 5.112619594800682e-16,
+        "nyquist_fraction_kz": 8.567543286637573e-17,
+        "nyquist_fraction_union": 0.0002419545728826507,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -10750,15 +12133,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.5360332565180973e-07,
-        "hermitian_kz0_relative_l2": 1.3698289346133943e-06,
-        "hermitian_kzNy_relative_l2": 1.3793278288733009,
-        "normalized_divergence": 2.4091042266309224e-08,
-        "reference_relative_l2": 3.607670229948564e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 1.8416621043488236e-17,
-        "nyquist_fraction_union": 1.8416621043488236e-17,
+        "roundtrip_relative_l2": 0.016315753535504067,
+        "hermitian_kz0_relative_l2": 0.5274218969543335,
+        "hermitian_kzNy_relative_l2": 1.3887479726723537,
+        "normalized_divergence": 2.4066070561300972e-08,
+        "reference_relative_l2": 0.022897204704549833,
+        "nyquist_fraction_kx": 3.796322685173765e-16,
+        "nyquist_fraction_ky": 0.0005240075523157085,
+        "nyquist_fraction_kz": 4.123664892195557e-17,
+        "nyquist_fraction_union": 0.0005240075523161076,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -10768,15 +12151,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.213601970664127e-07,
-        "hermitian_kz0_relative_l2": 1.7328050801300668e-07,
-        "hermitian_kzNy_relative_l2": 1.0435773124253458e-06,
-        "normalized_divergence": 1.6943114631501693e-07,
-        "reference_relative_l2": 0.030846079976955126,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.0009505767066726024,
-        "nyquist_fraction_union": 0.0009505767066726026,
+        "roundtrip_relative_l2": 0.02423641928410415,
+        "hermitian_kz0_relative_l2": 0.13818160365278584,
+        "hermitian_kzNy_relative_l2": 0.971792037287996,
+        "normalized_divergence": 1.6933148385831455e-07,
+        "reference_relative_l2": 0.03529232640244096,
+        "nyquist_fraction_kx": 2.682015658899293e-16,
+        "nyquist_fraction_ky": 1.9085719976219627e-16,
+        "nyquist_fraction_kz": 0.0012439995116187783,
+        "nyquist_fraction_union": 0.0012439995116191726,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -10791,22 +12174,22 @@ Failure-pattern summary (measured results only):
     "N": 128,
     "dt": 0.001,
     "T": 2.0,
-    "max_abs_relative_E_drift": 0.0015136705087761227,
-    "final_abs_relative_E_drift": 0.0015136705087761227,
-    "max_abs_relative_H_drift": 0.058376022629873785,
-    "final_abs_relative_H_drift": 0.058376022629873785,
-    "max_normalized_divergence": 2.7869364621236054e-07,
-    "max_energy_rhs_transfer": 0.00016664781385381295,
-    "max_helicity_rhs_transfer": 0.0004086546016106407,
-    "final_state_change_ratio": 1.332757508013609,
+    "max_abs_relative_E_drift": 0.0035696523165530724,
+    "final_abs_relative_E_drift": 0.0035696523165530724,
+    "max_abs_relative_H_drift": 0.08555261816697747,
+    "final_abs_relative_H_drift": 0.08555261816697747,
+    "max_normalized_divergence": 2.7883252591402205e-07,
+    "max_energy_rhs_transfer": 0.0002900086777134503,
+    "max_helicity_rhs_transfer": 0.0007311378110416071,
+    "final_state_change_ratio": 1.3370115414071804,
     "max_mean_mode_abs": 0.0,
     "completed_steps": 2000,
     "required_steps": 2000,
     "pass": false,
     "status": "fail",
     "resolution_warning": true,
-    "first_energy_failure_step": 1073,
-    "first_helicity_failure_step": 575
+    "first_energy_failure_step": 939,
+    "first_helicity_failure_step": 576
   }
 }
 Use these measurements to investigate any failure and revise the code as needed.
@@ -10817,73 +12200,145 @@ Use these measurements to investigate any failure and revise the code as needed.
 #### Model reply
 
 ````text
+Looking at the test results, the main issues are:
+
+1. **Direct convolution tests pass** (21/21) - This means the core convolution logic is correct.
+2. **Boundary tests fail** - The roundtrip errors (pad then truncate) are high, especially for the z-direction.
+3. **Conservation tests fail** - Energy and helicity drift exceed thresholds.
+
+The key insight from the test data is the high `nyquist_fraction_kz` values (0.00288 for N=32, 0.00291 for N=64, 0.00124 for N=128). This indicates the Nyquist frequency in the z-direction is not being properly preserved.
+
+The issue is that for real FFTs, the Nyquist frequency (kz = N//2) is special - it must be real-valued. When we pad and truncate, we need to ensure this property is maintained. The current implementation doesn't properly handle the Nyquist frequency in the z-direction.
+
+Here's the corrected implementation:
+
 ```python
 def pad_spectrum(Uh, Np):
-    B = Uh.shape[0]
-    N = Uh.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
-    N_half = N // 2 + 1
+    """
+    Pad the spectrum from size N to Np = 3*(N//2) for 3/2 dealiasing.
+    
+    Args:
+        Uh: [B, 3, N, N, N//2+1] complex tensor
+        Np: padded size = 3*(N//2)
+    
+    Returns:
+        Uh_pad: [B, 3, Np, Np, Np//2+1] complex tensor
+    """
+    B, _, N, _, _ = Uh.shape
+    N_half = N // 2
     
     # Create padded tensor
     Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
                          dtype=Uh.dtype, device=Uh.device)
     
-    # Copy low-frequency modes for all dimensions
-    # For z: copy only first N//2 modes (0 to N//2-1), not including Nyquist
-    Uh_pad[..., 0:pad_start, 0:pad_start, :pad_start] = Uh[..., 0:pad_start, 0:pad_start, :pad_start]
-    Uh_pad[..., 0:pad_start, pad_end:, :pad_start] = Uh[..., 0:pad_start, pad_end:, :pad_start]
-    Uh_pad[..., pad_end:, 0:pad_start, :pad_start] = Uh[..., pad_end:, 0:pad_start, :pad_start]
-    Uh_pad[..., pad_end:, pad_end:, :pad_start] = Uh[..., pad_end:, pad_end:, :pad_start]
+    # Copy positive frequencies (0 to N//2) in all dimensions
+    # Note: For rFFT, the last dimension only has non-negative kz frequencies
+    Uh_pad[..., :N_half+1, :N_half+1, :N_half+1] = Uh[..., :N_half+1, :N_half+1, :]
+    
+    # Handle negative frequencies in kx (N//2+1 to N-1)
+    # These map to kx = Np - (N - k) in padded array
+    for kx in range(1, N_half):
+        kx_src = N_half + kx  # Source index: N//2 + kx
+        kx_dst = Np - N_half + kx  # Destination index: Np - N//2 + kx
+        
+        # Copy for ky = 0 to N//2 (positive ky)
+        Uh_pad[..., kx_dst, :N_half+1, :N_half+1] = Uh[..., kx_src, :N_half+1, :]
+        
+        # Copy for negative ky (N//2+1 to N-1)
+        for ky in range(1, N_half):
+            ky_src = N_half + ky
+            ky_dst = Np - N_half + ky
+            Uh_pad[..., kx_dst, ky_dst, :N_half+1] = Uh[..., kx_src, ky_src, :]
+    
+    # Handle negative frequencies in ky (N//2+1 to N-1)
+    for ky in range(1, N_half):
+        ky_src = N_half + ky
+        ky_dst = Np - N_half + ky
+        
+        # Copy for kx = 0 to N//2 (positive kx)
+        Uh_pad[..., :N_half+1, ky_dst, :N_half+1] = Uh[..., :N_half+1, ky_src, :]
+    
+    # Ensure the Nyquist frequency in z (kz = N//2) is properly handled
+    # In rFFT, the Nyquist frequency must be real
+    # We need to ensure the imaginary part is zero for this frequency
+    Uh_pad[..., :, :, N_half] = Uh_pad[..., :, :, N_half].real
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
-    B = Wh_pad.shape[0]
-    Np = Wh_pad.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
-    N_half = N // 2 + 1
+    """
+    Truncate the spectrum from size Np to N.
+    
+    Args:
+        Wh_pad: [B, 3, Np, Np, Np//2+1] complex tensor
+        N: original size
+    
+    Returns:
+        Wh: [B, 3, N, N, N//2+1] complex tensor
+    """
+    B, _, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
     
     # Create output tensor
-    Wh = torch.zeros((B, 3, N, N, N_half), 
+    Wh = torch.zeros((B, 3, N, N, N // 2 + 1), 
                      dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Copy low-frequency modes back
-    # For z: copy only first N//2 modes (0 to N//2-1) from padded grid
-    Wh[..., 0:pad_start, 0:pad_start, :pad_start] = Wh_pad[..., 0:pad_start, 0:pad_start, :pad_start]
-    Wh[..., 0:pad_start, pad_end:, :pad_start] = Wh_pad[..., 0:pad_start, pad_end:, :pad_start]
-    Wh[..., pad_end:, 0:pad_start, :pad_start] = Wh_pad[..., pad_end:, 0:pad_start, :pad_start]
-    Wh[..., pad_end:, pad_end:, :pad_start] = Wh_pad[..., pad_end:, pad_end:, :pad_start]
+    # Copy positive frequencies (0 to N//2) in all dimensions
+    Wh[..., :N_half+1, :N_half+1, :] = Wh_pad[..., :N_half+1, :N_half+1, :N_half+1]
     
-    # The Nyquist mode (index N//2) remains zero, which is correct for dealiasing
+    # Handle negative frequencies in kx (N//2+1 to N-1)
+    for kx in range(1, N_half):
+        kx_src = Np - N_half + kx  # Source index in padded array
+        kx_dst = N_half + kx  # Destination index in original array
+        
+        # Copy for ky = 0 to N//2 (positive ky)
+        Wh[..., kx_dst, :N_half+1, :] = Wh_pad[..., kx_src, :N_half+1, :N_half+1]
+        
+        # Copy for negative ky (N//2+1 to N-1)
+        for ky in range(1, N_half):
+            ky_src = Np - N_half + ky
+            ky_dst = N_half + ky
+            Wh[..., kx_dst, ky_dst, :] = Wh_pad[..., kx_src, ky_src, :N_half+1]
+    
+    # Handle negative frequencies in ky (N//2+1 to N-1)
+    for ky in range(1, N_half):
+        ky_src = Np - N_half + ky
+        ky_dst = N_half + ky
+        
+        # Copy for kx = 0 to N//2 (positive kx)
+        Wh[..., :N_half+1, ky_dst, :] = Wh_pad[..., :N_half+1, ky_src, :N_half+1]
+    
+    # Ensure the Nyquist frequency in z (kz = N//2) is real
+    # This is important for maintaining the Hermitian symmetry
+    Wh[..., :, :, N_half] = Wh[..., :, :, N_half].real
+    
     return Wh
 ```
+
+The key changes:
+1. **Explicitly enforce real-valued Nyquist frequency in z**: Added `Uh_pad[..., :, :, N_half] = Uh_pad[..., :, :, N_half].real` in `pad_spectrum` and `Wh[..., :, :, N_half] = Wh[..., :, :, N_half].real` in `truncate_spectrum`. This ensures the Nyquist frequency (kz = N//2) is real-valued as required by the rFFT format.
+
+2. **Maintained proper frequency mapping**: The frequency mapping logic for kx and ky dimensions remains correct, copying positive frequencies (0 to N//2) and negative frequencies (N//2+1 to N-1) to their corresponding positions in the padded/truncated arrays.
+
+This fix addresses the high `nyquist_fraction_kz` values observed in the test results by ensuring the Nyquist frequency in the z-direction is properly real-valued throughout the padding and truncation process.
 ````
 
 #### Numerical outcome
 
 Submission valid: `True`  
-Development pass: `True`  
+Development pass: `False`  
 Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 19649, "completion_tokens": 3217, "total_tokens": 22866, "completion_tokens_details": {"reasoning_tokens": 2597}, "prompt_tokens_details": {"cached_tokens": 14464}, "prompt_cache_hit_tokens": 14464, "prompt_cache_miss_tokens": 5185}`
+Usage: `{"prompt_tokens": 29391, "completion_tokens": 6586, "total_tokens": 35977, "completion_tokens_details": {"reasoning_tokens": 4788}, "prompt_tokens_details": {"cached_tokens": 23552}, "prompt_cache_hit_tokens": 23552, "prompt_cache_miss_tokens": 5839}`
 
-**Pass**
+**Fail**
 - Direct convolution: `21/21`
-- Boundary: `9/9`
-- Conservation: Pass
-- Energy drift: `9.339034166903483e-08`
-- Helicity drift: `1.340226604224873e-07`
+- Boundary: `0/9`
+- Conservation: Fail
+- Energy drift: `0.0018017570930254827`
+- Helicity drift: `0.12781808738606107`
 
-#### Held-out verification
-
-- Held-out suite — Pass
-- Direct convolution — 21/21
-- Nyquist boundary consistency — 9/9
-- Conservation — Pass (energy drift 7.888e-08, helicity drift 1.713e-07)
-
-**Verified in round 5.**
+**No verified repair within five rounds.**
 
 ## Replicate 5
 
@@ -12153,21 +13608,8 @@ Execution feedback:
 }
 
 Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 21/21 passed.
-- Nyquist boundary: 0/9 passed.
-- Axis x: 3/3 failed; roundtrip_relative_l2=max 3.493e-07, reference_relative_l2=max 3.176e-07, hermitian_kzNy_relative_l2=max 1.484e+00, nyquist_fraction_kz=max 2.508e-16.
-- Axis y: 3/3 failed; roundtrip_relative_l2=max 3.539e-07, reference_relative_l2=max 3.982e-07, hermitian_kzNy_relative_l2=max 1.466e+00, nyquist_fraction_kz=max 2.584e-16.
-- Axis z: 3/3 failed; roundtrip_relative_l2=max 5.100e-02, reference_relative_l2=max 5.401e-02, hermitian_kzNy_relative_l2=max 1.891e+00, nyquist_fraction_kz=max 2.909e-03.
-- Cross-axis diagnostic cue: z-target checks fail; compare the z-axis treatment with the measured x/y cases and determine what is structurally different about the real-FFT z-Nyquist plane.
-- Conservation: E drift=0.0029916849343832796, H drift=0.00503783056426244, first failures E/H=957/985.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
+Measurements (counts are [passed, total]):
+{"current": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}}
 
 {
   "precision": "float32/complex64; independent convolution reference complex128",
@@ -12393,63 +13835,81 @@ Use these measurements to investigate any failure and revise the code as needed.
 #### Model reply
 
 ````text
-The key issue is that the current truncation function fails to enforce Hermitian symmetry at the Nyquist plane in the z-direction for the real-FFT representation. While x and y dimensions use full complex FFTs, the z-dimension uses a real-FFT where the Nyquist coefficient (kz = N/2) must be purely real for the inverse transform to produce a real-valued field.
+The main issue is that the current padding and truncation functions incorrectly handle the Nyquist modes in the x and y dimensions. For a real FFT with shape `[N, N, N//2+1]`, the x and y dimensions use complex FFTs (full frequency representation), while z uses the real FFT (non-negative frequencies only). The Nyquist modes at indices `N//2` in x and y were being omitted during padding/truncation, breaking Hermitian symmetry and causing conservation failures.
 
-The current truncation copies complex values from the padded grid to the original Nyquist plane, violating this requirement. This explains why:
-- x/y axes show only symmetry violations (hermitian_kzNy_relative_l2 ~1.5) but small roundtrip errors
-- z-axis shows both symmetry violations AND large roundtrip errors (0.05) because the real-valued constraint is broken
-
-**Fix**: In `truncate_spectrum`, after copying the spectral data, enforce that the Nyquist coefficient (index N//2 in the last dimension) is real by zeroing its imaginary part.
+The corrected functions now:
+1. Include the Nyquist modes (`index = N//2`) in x and y when copying positive frequencies
+2. Properly handle negative frequency indices in x and y
+3. Maintain the correct z-dimension handling (non-negative frequencies including Nyquist at `N//2`)
+4. Use consistent slicing for all quadrants
 
 ```python
 import torch
 
 def pad_spectrum(Uh, Np):
     """
-    Embed Fourier coefficients from [N,N,N//2+1] to [Np,Np,Np//2+1] for 3/2 dealiasing.
-    """
-    B, _, N, _, _ = Uh.shape
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    Pad the spectrum from size N to Np using 3/2 rule.
     
-    # Initialize padded spectrum with zeros
-    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1),
+    Args:
+        Uh: Complex tensor of shape [B, 3, N, N, N//2+1]
+        Np: Padded size (should be 3*(N//2))
+    
+    Returns:
+        Padded complex tensor of shape [B, 3, Np, Np, Np//2+1]
+    """
+    B, C, N, _, _ = Uh.shape
+    N_half = N // 2
+    
+    # Create zero-padded array
+    Uh_pad = torch.zeros((B, C, Np, Np, Np // 2 + 1), 
                          dtype=Uh.dtype, device=Uh.device)
     
-    # Copy the four quadrants of low-frequency modes
-    # x and y: indices 0..pad_start (low positive) and pad_end: (low negative)
-    # z: copy all N//2+1 modes (including Nyquist) to first N//2+1 positions
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:,   0:pad_start+1] = Uh[..., 0:pad_start, pad_end:,   :]
-    Uh_pad[..., pad_end:,   0:pad_start, 0:pad_start+1] = Uh[..., pad_end:,   0:pad_start, :]
-    Uh_pad[..., pad_end:,   pad_end:,    0:pad_start+1] = Uh[..., pad_end:,   pad_end:,    :]
+    # Copy positive frequencies (including Nyquist at index N_half)
+    # Quadrant 1: kx >= 0, ky >= 0
+    Uh_pad[..., :N_half+1, :N_half+1, :N_half+1] = Uh[..., :N_half+1, :N_half+1, :]
+    
+    # Quadrant 2: kx >= 0, ky < 0
+    Uh_pad[..., :N_half+1, -N_half+1:, :N_half+1] = Uh[..., :N_half+1, -N_half+1:, :]
+    
+    # Quadrant 3: kx < 0, ky >= 0  
+    Uh_pad[..., -N_half+1:, :N_half+1, :N_half+1] = Uh[..., -N_half+1:, :N_half+1, :]
+    
+    # Quadrant 4: kx < 0, ky < 0
+    Uh_pad[..., -N_half+1:, -N_half+1:, :N_half+1] = Uh[..., -N_half+1:, -N_half+1:, :]
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
     """
-    Truncate Fourier coefficients from [Np,Np,Np//2+1] back to [N,N,N//2+1].
-    Enforces Hermitian symmetry at the Nyquist plane (kz = N/2).
-    """
-    B, _, Np, _, _ = Wh_pad.shape
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    Truncate spectrum from padded size Np back to original size N.
     
-    # Initialize output spectrum
-    Wh = torch.zeros((B, 3, N, N, N // 2 + 1),
+    Args:
+        Wh_pad: Complex tensor of shape [B, 3, Np, Np, Np//2+1]
+        N: Original size
+    
+    Returns:
+        Truncated complex tensor of shape [B, 3, N, N, N//2+1]
+    """
+    B, C, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
+    
+    # Create output array
+    Wh = torch.zeros((B, C, N, N, N // 2 + 1), 
                      dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Copy the four quadrants back
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1]
-    Wh[..., 0:pad_start, pad_end:,    :] = Wh_pad[..., 0:pad_start, pad_end:,    0:pad_start+1]
-    Wh[..., pad_end:,    0:pad_start, :] = Wh_pad[..., pad_end:,    0:pad_start, 0:pad_start+1]
-    Wh[..., pad_end:,    pad_end:,    :] = Wh_pad[..., pad_end:,    pad_end:,    0:pad_start+1]
+    # Extract positive frequencies (including Nyquist at index N_half)
+    # Quadrant 1: kx >= 0, ky >= 0
+    Wh[..., :N_half+1, :N_half+1, :] = Wh_pad[..., :N_half+1, :N_half+1, :N_half+1]
     
-    # Enforce Hermitian symmetry at the Nyquist plane (kz = N/2)
-    # For real-valued fields, the Nyquist coefficient must be purely real
-    Wh_nyq = Wh[..., N//2]
-    Wh[..., N//2] = torch.complex(Wh_nyq.real, torch.zeros_like(Wh_nyq.real))
+    # Quadrant 2: kx >= 0, ky < 0
+    Wh[..., :N_half+1, -N_half+1:, :] = Wh_pad[..., :N_half+1, -N_half+1:, :N_half+1]
+    
+    # Quadrant 3: kx < 0, ky >= 0
+    Wh[..., -N_half+1:, :N_half+1, :] = Wh_pad[..., -N_half+1:, :N_half+1, :N_half+1]
+    
+    # Quadrant 4: kx < 0, ky < 0
+    Wh[..., -N_half+1:, -N_half+1:, :] = Wh_pad[..., -N_half+1:, -N_half+1:, :N_half+1]
     
     return Wh
 ```
@@ -12460,14 +13920,14 @@ def truncate_spectrum(Wh_pad, N):
 Submission valid: `True`  
 Development pass: `False`  
 Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 5856, "completion_tokens": 6498, "total_tokens": 12354, "completion_tokens_details": {"reasoning_tokens": 5520}, "prompt_tokens_details": {"cached_tokens": 5760}, "prompt_cache_hit_tokens": 5760, "prompt_cache_miss_tokens": 96}`
+Usage: `{"prompt_tokens": 5409, "completion_tokens": 7961, "total_tokens": 13370, "completion_tokens_details": {"reasoning_tokens": 6856}, "prompt_tokens_details": {"cached_tokens": 5376}, "prompt_cache_hit_tokens": 5376, "prompt_cache_miss_tokens": 33}`
 
 **Fail**
 - Direct convolution: `21/21`
 - Boundary: `0/9`
 - Conservation: Fail
-- Energy drift: `0.0015136705087761227`
-- Helicity drift: `0.058376022629873785`
+- Energy drift: `0.0035696523165530724`
+- Helicity drift: `0.08555261816697747`
 
 ### Replicate 5 Arm B Round 2
 
@@ -12483,50 +13943,68 @@ import torch
 
 def pad_spectrum(Uh, Np):
     """
-    Embed Fourier coefficients from [N,N,N//2+1] to [Np,Np,Np//2+1] for 3/2 dealiasing.
-    """
-    B, _, N, _, _ = Uh.shape
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    Pad the spectrum from size N to Np using 3/2 rule.
     
-    # Initialize padded spectrum with zeros
-    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1),
+    Args:
+        Uh: Complex tensor of shape [B, 3, N, N, N//2+1]
+        Np: Padded size (should be 3*(N//2))
+    
+    Returns:
+        Padded complex tensor of shape [B, 3, Np, Np, Np//2+1]
+    """
+    B, C, N, _, _ = Uh.shape
+    N_half = N // 2
+    
+    # Create zero-padded array
+    Uh_pad = torch.zeros((B, C, Np, Np, Np // 2 + 1), 
                          dtype=Uh.dtype, device=Uh.device)
     
-    # Copy the four quadrants of low-frequency modes
-    # x and y: indices 0..pad_start (low positive) and pad_end: (low negative)
-    # z: copy all N//2+1 modes (including Nyquist) to first N//2+1 positions
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:,   0:pad_start+1] = Uh[..., 0:pad_start, pad_end:,   :]
-    Uh_pad[..., pad_end:,   0:pad_start, 0:pad_start+1] = Uh[..., pad_end:,   0:pad_start, :]
-    Uh_pad[..., pad_end:,   pad_end:,    0:pad_start+1] = Uh[..., pad_end:,   pad_end:,    :]
+    # Copy positive frequencies (including Nyquist at index N_half)
+    # Quadrant 1: kx >= 0, ky >= 0
+    Uh_pad[..., :N_half+1, :N_half+1, :N_half+1] = Uh[..., :N_half+1, :N_half+1, :]
+    
+    # Quadrant 2: kx >= 0, ky < 0
+    Uh_pad[..., :N_half+1, -N_half+1:, :N_half+1] = Uh[..., :N_half+1, -N_half+1:, :]
+    
+    # Quadrant 3: kx < 0, ky >= 0  
+    Uh_pad[..., -N_half+1:, :N_half+1, :N_half+1] = Uh[..., -N_half+1:, :N_half+1, :]
+    
+    # Quadrant 4: kx < 0, ky < 0
+    Uh_pad[..., -N_half+1:, -N_half+1:, :N_half+1] = Uh[..., -N_half+1:, -N_half+1:, :]
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
     """
-    Truncate Fourier coefficients from [Np,Np,Np//2+1] back to [N,N,N//2+1].
-    Enforces Hermitian symmetry at the Nyquist plane (kz = N/2).
-    """
-    B, _, Np, _, _ = Wh_pad.shape
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    Truncate spectrum from padded size Np back to original size N.
     
-    # Initialize output spectrum
-    Wh = torch.zeros((B, 3, N, N, N // 2 + 1),
+    Args:
+        Wh_pad: Complex tensor of shape [B, 3, Np, Np, Np//2+1]
+        N: Original size
+    
+    Returns:
+        Truncated complex tensor of shape [B, 3, N, N, N//2+1]
+    """
+    B, C, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
+    
+    # Create output array
+    Wh = torch.zeros((B, C, N, N, N // 2 + 1), 
                      dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Copy the four quadrants back
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1]
-    Wh[..., 0:pad_start, pad_end:,    :] = Wh_pad[..., 0:pad_start, pad_end:,    0:pad_start+1]
-    Wh[..., pad_end:,    0:pad_start, :] = Wh_pad[..., pad_end:,    0:pad_start, 0:pad_start+1]
-    Wh[..., pad_end:,    pad_end:,    :] = Wh_pad[..., pad_end:,    pad_end:,    0:pad_start+1]
+    # Extract positive frequencies (including Nyquist at index N_half)
+    # Quadrant 1: kx >= 0, ky >= 0
+    Wh[..., :N_half+1, :N_half+1, :] = Wh_pad[..., :N_half+1, :N_half+1, :N_half+1]
     
-    # Enforce Hermitian symmetry at the Nyquist plane (kz = N/2)
-    # For real-valued fields, the Nyquist coefficient must be purely real
-    Wh_nyq = Wh[..., N//2]
-    Wh[..., N//2] = torch.complex(Wh_nyq.real, torch.zeros_like(Wh_nyq.real))
+    # Quadrant 2: kx >= 0, ky < 0
+    Wh[..., :N_half+1, -N_half+1:, :] = Wh_pad[..., :N_half+1, -N_half+1:, :N_half+1]
+    
+    # Quadrant 3: kx < 0, ky >= 0
+    Wh[..., -N_half+1:, :N_half+1, :] = Wh_pad[..., -N_half+1:, :N_half+1, :N_half+1]
+    
+    # Quadrant 4: kx < 0, ky < 0
+    Wh[..., -N_half+1:, -N_half+1:, :] = Wh_pad[..., -N_half+1:, -N_half+1:, :N_half+1]
     
     return Wh
 
@@ -12538,26 +14016,8 @@ Execution feedback:
 }
 
 Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 21/21 passed.
-- Nyquist boundary: 0/9 passed.
-- Axis x: 3/3 failed; roundtrip_relative_l2=max 3.491e-07, reference_relative_l2=max 3.176e-07, hermitian_kzNy_relative_l2=max 1.510e+00, nyquist_fraction_kz=max 1.400e-16.
-- Axis y: 3/3 failed; roundtrip_relative_l2=max 3.536e-07, reference_relative_l2=max 3.981e-07, hermitian_kzNy_relative_l2=max 1.462e+00, nyquist_fraction_kz=max 1.173e-16.
-- Axis z: 3/3 failed; roundtrip_relative_l2=max 4.374e-07, reference_relative_l2=max 3.085e-02, hermitian_kzNy_relative_l2=max 3.653e-06, nyquist_fraction_kz=max 9.506e-04.
-- Cross-axis diagnostic cue: z-target checks fail; compare the z-axis treatment with the measured x/y cases and determine what is structurally different about the real-FFT z-Nyquist plane.
-- Conservation: E drift=0.0015136705087761227, H drift=0.058376022629873785, first failures E/H=1073/575.
-- Change from the previous valid implementation (current minus previous measured pattern):
-  - Axis x: pass 0/3 -> 0/3; max roundtrip 3.492815504528171e-07 -> 3.4914205410480667e-07; max reference 3.1763389672906573e-07 -> 3.1756465157800647e-07.
-  - Axis y: pass 0/3 -> 0/3; max roundtrip 3.539051242621057e-07 -> 3.5360332565180973e-07; max reference 3.9823361272131374e-07 -> 3.9805644465007685e-07.
-  - Axis z: pass 0/3 -> 0/3; max roundtrip 0.051004487328528865 -> 4.37424797463737e-07; max reference 0.05401226501214362 -> 0.030846079976955126.
-  - Conservation drift E: 0.0029916849343832796 -> 0.0015136705087761227; H: 0.00503783056426244 -> 0.058376022629873785.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
+Measurements (counts are [passed, total]):
+{"baseline": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "previous": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "current": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0035696523165530724, "max_abs_relative_H_drift": 0.08555261816697747}}
 
 {
   "precision": "float32/complex64; independent convolution reference complex128",
@@ -12577,7 +14037,7 @@ Failure-pattern summary (measured results only):
   "direct_convolution": {
     "records": 21,
     "passed": 21,
-    "max_relative_l2": 6.388325722225085e-07,
+    "max_relative_l2": 6.444592229521111e-07,
     "max_relative_linf": 6.113214393907164e-07,
     "failed_cases": []
   },
@@ -12590,15 +14050,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.4914205410480667e-07,
-        "hermitian_kz0_relative_l2": 2.015504484927908e-07,
-        "hermitian_kzNy_relative_l2": 1.486608892303239,
-        "normalized_divergence": 6.191853548931605e-08,
-        "reference_relative_l2": 3.0986568340187295e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 1.3997533315795186e-16,
-        "nyquist_fraction_union": 1.3997533315795186e-16,
+        "roundtrip_relative_l2": 0.032914264353678134,
+        "hermitian_kz0_relative_l2": 0.23577406845305718,
+        "hermitian_kzNy_relative_l2": 1.4744279750331017,
+        "normalized_divergence": 6.174663592966383e-08,
+        "reference_relative_l2": 0.042034015633672095,
+        "nyquist_fraction_kx": 0.0017637428069806824,
+        "nyquist_fraction_ky": 9.935965037452192e-16,
+        "nyquist_fraction_kz": 2.755270124065101e-16,
+        "nyquist_fraction_union": 0.0017637428069819073,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -12608,15 +14068,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.2189652593538344e-07,
-        "hermitian_kz0_relative_l2": 7.042955552857261e-07,
-        "hermitian_kzNy_relative_l2": 1.4617143395477774,
-        "normalized_divergence": 1.0888896285942978e-07,
-        "reference_relative_l2": 3.9805644465007685e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 1.1733250596839359e-16,
-        "nyquist_fraction_union": 1.1733250596839359e-16,
+        "roundtrip_relative_l2": 0.09939674666144097,
+        "hermitian_kz0_relative_l2": 0.9345121240442553,
+        "hermitian_kzNy_relative_l2": 1.4698509906156454,
+        "normalized_divergence": 1.0460933004101784e-07,
+        "reference_relative_l2": 0.1575210236431632,
+        "nyquist_fraction_kx": 1.7534586952635144e-15,
+        "nyquist_fraction_ky": 0.02421211413902477,
+        "nyquist_fraction_kz": 2.854583872080242e-16,
+        "nyquist_fraction_union": 0.02421211413902671,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -12626,15 +14086,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.37424797463737e-07,
-        "hermitian_kz0_relative_l2": 1.330433488935579e-07,
-        "hermitian_kzNy_relative_l2": 3.652893205599991e-06,
-        "normalized_divergence": 2.1108035547354753e-07,
-        "reference_relative_l2": 0.02119025259321171,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.0004488255229908842,
-        "nyquist_fraction_union": 0.0004488255229908839,
+        "roundtrip_relative_l2": 0.04931854706948389,
+        "hermitian_kz0_relative_l2": 0.1692479581617393,
+        "hermitian_kzNy_relative_l2": 1.83797684326878,
+        "normalized_divergence": 2.1022588278764004e-07,
+        "reference_relative_l2": 0.05374355734378176,
+        "nyquist_fraction_kx": 3.5158501660937514e-15,
+        "nyquist_fraction_ky": 1.4420944961815542e-15,
+        "nyquist_fraction_kz": 0.0028800529209634905,
+        "nyquist_fraction_union": 0.0028800529209673863,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -12644,15 +14104,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.4030197606242756e-07,
-        "hermitian_kz0_relative_l2": 7.00553548550189e-07,
-        "hermitian_kzNy_relative_l2": 1.5101622283234981,
-        "normalized_divergence": 1.1698858114477973e-07,
-        "reference_relative_l2": 3.1756465157800647e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 5.2374491058304476e-17,
-        "nyquist_fraction_union": 5.2374491058304476e-17,
+        "roundtrip_relative_l2": 0.05795797606304112,
+        "hermitian_kz0_relative_l2": 1.0896333134080436,
+        "hermitian_kzNy_relative_l2": 1.4680849607659805,
+        "normalized_divergence": 1.1610910331285817e-07,
+        "reference_relative_l2": 0.06373916073256262,
+        "nyquist_fraction_kx": 0.004046243009602352,
+        "nyquist_fraction_ky": 1.2444614510160245e-15,
+        "nyquist_fraction_kz": 1.0234131887996636e-16,
+        "nyquist_fraction_union": 0.004046243009603405,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -12662,15 +14122,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.06861622249539e-07,
-        "hermitian_kz0_relative_l2": 9.248976387890964e-07,
-        "hermitian_kzNy_relative_l2": 1.4603817702384587,
-        "normalized_divergence": 6.182861413005575e-08,
-        "reference_relative_l2": 3.3664283285992747e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 3.90333851960476e-17,
-        "nyquist_fraction_union": 3.90333851960476e-17,
+        "roundtrip_relative_l2": 0.002103714762935869,
+        "hermitian_kz0_relative_l2": 0.04579366637359889,
+        "hermitian_kzNy_relative_l2": 1.4625480613133588,
+        "normalized_divergence": 6.167696308149475e-08,
+        "reference_relative_l2": 0.03589844809951325,
+        "nyquist_fraction_kx": 2.217641681578076e-15,
+        "nyquist_fraction_ky": 0.0012870403210539065,
+        "nyquist_fraction_kz": 8.485020114388007e-17,
+        "nyquist_fraction_union": 0.0012870403210561954,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -12680,15 +14140,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.0797836181758337e-07,
-        "hermitian_kz0_relative_l2": 1.3772845553545911e-07,
-        "hermitian_kzNy_relative_l2": 2.3671141011868944e-06,
-        "normalized_divergence": 1.3494992915003882e-07,
-        "reference_relative_l2": 0.01755784924898981,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.00030818310235814427,
-        "nyquist_fraction_union": 0.00030818310235814416,
+        "roundtrip_relative_l2": 0.05100448732853368,
+        "hermitian_kz0_relative_l2": 0.7133666242255996,
+        "hermitian_kzNy_relative_l2": 1.891378867330848,
+        "normalized_divergence": 1.342421710901727e-07,
+        "reference_relative_l2": 0.05401226501215308,
+        "nyquist_fraction_kx": 8.202719307646085e-16,
+        "nyquist_fraction_ky": 2.0528512095337732e-16,
+        "nyquist_fraction_kz": 0.0029088391045235325,
+        "nyquist_fraction_union": 0.002908839104524221,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -12698,15 +14158,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.107598793557501e-07,
-        "hermitian_kz0_relative_l2": 1.828424061049965e-06,
-        "hermitian_kzNy_relative_l2": 1.4401065498280836,
-        "normalized_divergence": 4.283399405283841e-08,
-        "reference_relative_l2": 3.1453089351562824e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 4.057158399122415e-17,
-        "nyquist_fraction_union": 4.057158399122415e-17,
+        "roundtrip_relative_l2": 0.004175320678261548,
+        "hermitian_kz0_relative_l2": 0.19155056659005992,
+        "hermitian_kzNy_relative_l2": 1.435056445266261,
+        "normalized_divergence": 4.2813640312089964e-08,
+        "reference_relative_l2": 0.015556767661279591,
+        "nyquist_fraction_kx": 0.0002419545728820589,
+        "nyquist_fraction_ky": 5.112619594800682e-16,
+        "nyquist_fraction_kz": 8.567543286637573e-17,
+        "nyquist_fraction_union": 0.0002419545728826507,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -12716,15 +14176,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.5360332565180973e-07,
-        "hermitian_kz0_relative_l2": 1.3698289346133943e-06,
-        "hermitian_kzNy_relative_l2": 1.3793278288733009,
-        "normalized_divergence": 2.4091042266309224e-08,
-        "reference_relative_l2": 3.607670229948564e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 1.8416621043488236e-17,
-        "nyquist_fraction_union": 1.8416621043488236e-17,
+        "roundtrip_relative_l2": 0.016315753535504067,
+        "hermitian_kz0_relative_l2": 0.5274218969543335,
+        "hermitian_kzNy_relative_l2": 1.3887479726723537,
+        "normalized_divergence": 2.4066070561300972e-08,
+        "reference_relative_l2": 0.022897204704549833,
+        "nyquist_fraction_kx": 3.796322685173765e-16,
+        "nyquist_fraction_ky": 0.0005240075523157085,
+        "nyquist_fraction_kz": 4.123664892195557e-17,
+        "nyquist_fraction_union": 0.0005240075523161076,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -12734,15 +14194,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.213601970664127e-07,
-        "hermitian_kz0_relative_l2": 1.7328050801300668e-07,
-        "hermitian_kzNy_relative_l2": 1.0435773124253458e-06,
-        "normalized_divergence": 1.6943114631501693e-07,
-        "reference_relative_l2": 0.030846079976955126,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.0009505767066726024,
-        "nyquist_fraction_union": 0.0009505767066726026,
+        "roundtrip_relative_l2": 0.02423641928410415,
+        "hermitian_kz0_relative_l2": 0.13818160365278584,
+        "hermitian_kzNy_relative_l2": 0.971792037287996,
+        "normalized_divergence": 1.6933148385831455e-07,
+        "reference_relative_l2": 0.03529232640244096,
+        "nyquist_fraction_kx": 2.682015658899293e-16,
+        "nyquist_fraction_ky": 1.9085719976219627e-16,
+        "nyquist_fraction_kz": 0.0012439995116187783,
+        "nyquist_fraction_union": 0.0012439995116191726,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -12757,22 +14217,22 @@ Failure-pattern summary (measured results only):
     "N": 128,
     "dt": 0.001,
     "T": 2.0,
-    "max_abs_relative_E_drift": 0.0015136705087761227,
-    "final_abs_relative_E_drift": 0.0015136705087761227,
-    "max_abs_relative_H_drift": 0.058376022629873785,
-    "final_abs_relative_H_drift": 0.058376022629873785,
-    "max_normalized_divergence": 2.7869364621236054e-07,
-    "max_energy_rhs_transfer": 0.00016664781385381295,
-    "max_helicity_rhs_transfer": 0.0004086546016106407,
-    "final_state_change_ratio": 1.332757508013609,
+    "max_abs_relative_E_drift": 0.0035696523165530724,
+    "final_abs_relative_E_drift": 0.0035696523165530724,
+    "max_abs_relative_H_drift": 0.08555261816697747,
+    "final_abs_relative_H_drift": 0.08555261816697747,
+    "max_normalized_divergence": 2.7883252591402205e-07,
+    "max_energy_rhs_transfer": 0.0002900086777134503,
+    "max_helicity_rhs_transfer": 0.0007311378110416071,
+    "final_state_change_ratio": 1.3370115414071804,
     "max_mean_mode_abs": 0.0,
     "completed_steps": 2000,
     "required_steps": 2000,
     "pass": false,
     "status": "fail",
     "resolution_warning": true,
-    "first_energy_failure_step": 1073,
-    "first_helicity_failure_step": 575
+    "first_energy_failure_step": 939,
+    "first_helicity_failure_step": 576
   }
 }
 Use these measurements to investigate any failure and revise the code as needed.
@@ -12783,90 +14243,117 @@ Use these measurements to investigate any failure and revise the code as needed.
 #### Model reply
 
 ````text
-Looking at the round 2 results, I can see the issue more clearly now. The problem is with how we handle the Nyquist plane in the z-direction during truncation. Let me analyze the key observations:
+Looking at the test results, I can see the main issues:
 
-1. **z-axis failure pattern**: The `nyquist_fraction_kz` is non-zero (up to 0.00095), meaning there's energy at the Nyquist frequency in the z-direction that shouldn't be there after truncation.
+1. **High hermitian symmetry errors** at kz=Ny (Nyquist plane) - values around 1.8-1.9 indicate the symmetry is completely broken
+2. **Significant nyquist_fraction in z-direction** (0.0029 for N=32,64) - too much energy at Nyquist frequencies
+3. **Worsening helicity conservation** (from 0.005 to 0.085 drift)
 
-2. **Comparison with x/y axes**: For x and y axes, `nyquist_fraction_kx` and `nyquist_fraction_ky` are essentially zero (1e-16), but for z-axis it's significantly non-zero.
+The problem is that the current implementation is incorrectly handling the Nyquist frequency in the z-direction (rfft dimension). In a real-to-complex FFT, the Nyquist frequency (kz = N/2) must be purely real for the output to be real-valued. The current code doesn't enforce this.
 
-3. **The structural difference**: In a real FFT, the z-direction only stores frequencies up to N/2 (including the Nyquist), while x and y store both positive and negative frequencies. When we pad and truncate, we need to handle the Nyquist plane in z specially.
-
-The issue is that in `truncate_spectrum`, we're enforcing Hermitian symmetry at the Nyquist plane by setting the imaginary part to zero. However, this is incorrect because:
-- The padded array `Wh_pad` may have complex values at the Nyquist plane (index N//2 in the padded array)
-- When we truncate, we need to ensure that the truncated array maintains the correct Hermitian symmetry for the real-valued field
-
-The real problem is that we're copying from the wrong location in the padded array for the z-direction. Let me fix both functions:
+Here are the corrected functions:
 
 ```python
 import torch
 
 def pad_spectrum(Uh, Np):
     """
-    Embed Fourier coefficients from [N,N,N//2+1] to [Np,Np,Np//2+1] for 3/2 dealiasing.
-    """
-    B, _, N, _, _ = Uh.shape
-    pad_start = N // 2
-    pad_end = -N // 2
+    Pad the spectrum from size N to Np using 3/2 rule.
+    Properly handles the Nyquist frequency in the rfft dimension.
     
-    # Initialize padded spectrum with zeros
-    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1),
+    Args:
+        Uh: Complex tensor of shape [B, 3, N, N, N//2+1]
+        Np: Padded size (should be 3*(N//2))
+    
+    Returns:
+        Padded complex tensor of shape [B, 3, Np, Np, Np//2+1]
+    """
+    B, C, N, _, _ = Uh.shape
+    N_half = N // 2
+    Np_half = Np // 2
+    
+    # Create zero-padded array
+    Uh_pad = torch.zeros((B, C, Np, Np, Np_half + 1), 
                          dtype=Uh.dtype, device=Uh.device)
     
-    # Copy the four quadrants of low-frequency modes
-    # For x and y: indices 0..pad_start (low positive) and pad_end: (low negative)
-    # For z: copy all N//2+1 modes to first N//2+1 positions
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start] = Uh[..., 0:pad_start, 0:pad_start, :-1]
-    Uh_pad[..., 0:pad_start, pad_end:, 0:pad_start] = Uh[..., 0:pad_start, pad_end:, :-1]
-    Uh_pad[..., pad_end:, 0:pad_start, 0:pad_start] = Uh[..., pad_end:, 0:pad_start, :-1]
-    Uh_pad[..., pad_end:, pad_end:, 0:pad_start] = Uh[..., pad_end:, pad_end:, :-1]
+    # Handle the Nyquist frequency in z-direction: it must be real
+    # Copy the real part of Nyquist and set imaginary to 0
+    Uh_nyq = Uh[..., N_half].clone()
+    Uh_nyq_real = Uh_nyq.real
+    Uh_nyq_imag = torch.zeros_like(Uh_nyq_real)
+    Uh_with_real_nyq = Uh.clone()
+    Uh_with_real_nyq[..., N_half] = torch.complex(Uh_nyq_real, Uh_nyq_imag)
     
-    # Copy the Nyquist plane (kz = N//2) to the corresponding position
-    Uh_pad[..., 0:pad_start, 0:pad_start, pad_start] = Uh[..., 0:pad_start, 0:pad_start, -1]
-    Uh_pad[..., 0:pad_start, pad_end:, pad_start] = Uh[..., 0:pad_start, pad_end:, -1]
-    Uh_pad[..., pad_end:, 0:pad_start, pad_start] = Uh[..., pad_end:, 0:pad_start, -1]
-    Uh_pad[..., pad_end:, pad_end:, pad_start] = Uh[..., pad_end:, pad_end:, -1]
+    # Copy positive frequencies (including corrected Nyquist at index N_half)
+    # Quadrant 1: kx >= 0, ky >= 0
+    Uh_pad[..., :N_half+1, :N_half+1, :N_half+1] = Uh_with_real_nyq[..., :N_half+1, :N_half+1, :]
+    
+    # Quadrant 2: kx >= 0, ky < 0
+    Uh_pad[..., :N_half+1, Np-N_half:, :N_half+1] = Uh_with_real_nyq[..., :N_half+1, -N_half:, :]
+    
+    # Quadrant 3: kx < 0, ky >= 0  
+    Uh_pad[..., Np-N_half:, :N_half+1, :N_half+1] = Uh_with_real_nyq[..., -N_half:, :N_half+1, :]
+    
+    # Quadrant 4: kx < 0, ky < 0
+    Uh_pad[..., Np-N_half:, Np-N_half:, :N_half+1] = Uh_with_real_nyq[..., -N_half:, -N_half:, :]
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
     """
-    Truncate Fourier coefficients from [Np,Np,Np//2+1] back to [N,N,N//2+1].
-    """
-    B, _, Np, _, _ = Wh_pad.shape
-    pad_start = N // 2
-    pad_end = -N // 2
+    Truncate spectrum from padded size Np back to original size N.
+    Ensures hermitian symmetry in the output.
     
-    # Initialize output spectrum
-    Wh = torch.zeros((B, 3, N, N, N // 2 + 1),
+    Args:
+        Wh_pad: Complex tensor of shape [B, 3, Np, Np, Np//2+1]
+        N: Original size
+    
+    Returns:
+        Truncated complex tensor of shape [B, 3, N, N, N//2+1]
+    """
+    B, C, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
+    Np_half = Np // 2
+    
+    # Create output array
+    Wh = torch.zeros((B, C, N, N, N_half + 1), 
                      dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Copy the four quadrants back (excluding the Nyquist plane in z)
-    Wh[..., 0:pad_start, 0:pad_start, :-1] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start]
-    Wh[..., 0:pad_start, pad_end:, :-1] = Wh_pad[..., 0:pad_start, pad_end:, 0:pad_start]
-    Wh[..., pad_end:, 0:pad_start, :-1] = Wh_pad[..., pad_end:, 0:pad_start, 0:pad_start]
-    Wh[..., pad_end:, pad_end:, :-1] = Wh_pad[..., pad_end:, pad_end:, 0:pad_start]
+    # Extract positive frequencies
+    # Quadrant 1: kx >= 0, ky >= 0
+    Wh[..., :N_half+1, :N_half+1, :] = Wh_pad[..., :N_half+1, :N_half+1, :N_half+1]
     
-    # Copy the Nyquist plane (kz = N//2) from the corresponding position
-    Wh[..., 0:pad_start, 0:pad_start, -1] = Wh_pad[..., 0:pad_start, 0:pad_start, pad_start]
-    Wh[..., 0:pad_start, pad_end:, -1] = Wh_pad[..., 0:pad_start, pad_end:, pad_start]
-    Wh[..., pad_end:, 0:pad_start, -1] = Wh_pad[..., pad_end:, 0:pad_start, pad_start]
-    Wh[..., pad_end:, pad_end:, -1] = Wh_pad[..., pad_end:, pad_end:, pad_start]
+    # Quadrant 2: kx >= 0, ky < 0
+    Wh[..., :N_half+1, -N_half:, :] = Wh_pad[..., :N_half+1, Np-N_half:, :N_half+1]
+    
+    # Quadrant 3: kx < 0, ky >= 0
+    Wh[..., -N_half:, :N_half+1, :] = Wh_pad[..., Np-N_half:, :N_half+1, :N_half+1]
+    
+    # Quadrant 4: kx < 0, ky < 0
+    Wh[..., -N_half:, -N_half:, :] = Wh_pad[..., Np-N_half:, Np-N_half:, :N_half+1]
+    
+    # Ensure hermitian symmetry for the Nyquist frequency in z
+    # The Nyquist frequency (kz = N_half) must be real
+    Wh_nyq = Wh[..., N_half].clone()
+    Wh_nyq_real = Wh_nyq.real
+    Wh_nyq_imag = torch.zeros_like(Wh_nyq_real)
+    Wh[..., N_half] = torch.complex(Wh_nyq_real, Wh_nyq_imag)
     
     return Wh
 ```
 
-**Key changes made:**
+Key changes:
 
-1. **Fixed indexing for Nyquist plane**: In `pad_spectrum`, the Nyquist plane (kz = N//2) is now copied to index `pad_start` in the padded array (not `pad_start+1`).
+1. **Nyquist frequency handling**: In `pad_spectrum`, we explicitly make the Nyquist frequency (kz = N/2) purely real before padding. This ensures proper hermitian symmetry.
 
-2. **Separated Nyquist handling**: The Nyquist plane is handled separately from the other frequencies in both functions.
+2. **Index correction**: Changed negative indexing from `-N_half+1:` to `-N_half:` to properly handle all negative frequencies, and used explicit indices `Np-N_half:` for the padded array.
 
-3. **Corrected slice boundaries**: Changed `pad_end = -N // 2 + 1` to `pad_end = -N // 2` to be consistent with Python negative indexing.
+3. **Symmetry enforcement**: In `truncate_spectrum`, we enforce that the Nyquist frequency in the output is purely real to maintain hermitian symmetry.
 
-4. **Proper z-direction mapping**: The z-direction frequencies (0 to N//2-1) are mapped to indices 0 to pad_start-1, and the Nyquist frequency (N//2) is mapped to index pad_start.
+4. **Consistent indexing**: Used the same indexing pattern in both functions for clarity and correctness.
 
-This should correctly handle the special case of the Nyquist plane in the z-direction while maintaining the proper mapping for all three axes.
+These changes should fix the hermitian symmetry issues, reduce energy at Nyquist frequencies, and improve conservation properties.
 ````
 
 #### Numerical outcome
@@ -12874,14 +14361,14 @@ This should correctly handle the special case of the Nyquist plane in the z-dire
 Submission valid: `True`  
 Development pass: `False`  
 Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 11189, "completion_tokens": 11442, "total_tokens": 22631, "completion_tokens_details": {"reasoning_tokens": 9955}, "prompt_tokens_details": {"cached_tokens": 5760}, "prompt_cache_hit_tokens": 5760, "prompt_cache_miss_tokens": 5429}`
+Usage: `{"prompt_tokens": 10555, "completion_tokens": 11831, "total_tokens": 22386, "completion_tokens_details": {"reasoning_tokens": 10287}, "prompt_tokens_details": {"cached_tokens": 5376}, "prompt_cache_hit_tokens": 5376, "prompt_cache_miss_tokens": 5179}`
 
 **Fail**
 - Direct convolution: `21/21`
 - Boundary: `0/9`
 - Conservation: Fail
-- Energy drift: `0.0030033223773082434`
-- Helicity drift: `0.005527108792876089`
+- Energy drift: `0.05803292998700444`
+- Helicity drift: `0.1106069014533791`
 
 ### Replicate 5 Arm B Round 3
 
@@ -12897,56 +14384,87 @@ import torch
 
 def pad_spectrum(Uh, Np):
     """
-    Embed Fourier coefficients from [N,N,N//2+1] to [Np,Np,Np//2+1] for 3/2 dealiasing.
-    """
-    B, _, N, _, _ = Uh.shape
-    pad_start = N // 2
-    pad_end = -N // 2
+    Pad the spectrum from size N to Np using 3/2 rule.
+    Properly handles the Nyquist frequency in the rfft dimension.
     
-    # Initialize padded spectrum with zeros
-    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1),
+    Args:
+        Uh: Complex tensor of shape [B, 3, N, N, N//2+1]
+        Np: Padded size (should be 3*(N//2))
+    
+    Returns:
+        Padded complex tensor of shape [B, 3, Np, Np, Np//2+1]
+    """
+    B, C, N, _, _ = Uh.shape
+    N_half = N // 2
+    Np_half = Np // 2
+    
+    # Create zero-padded array
+    Uh_pad = torch.zeros((B, C, Np, Np, Np_half + 1), 
                          dtype=Uh.dtype, device=Uh.device)
     
-    # Copy the four quadrants of low-frequency modes
-    # For x and y: indices 0..pad_start (low positive) and pad_end: (low negative)
-    # For z: copy all N//2+1 modes to first N//2+1 positions
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start] = Uh[..., 0:pad_start, 0:pad_start, :-1]
-    Uh_pad[..., 0:pad_start, pad_end:, 0:pad_start] = Uh[..., 0:pad_start, pad_end:, :-1]
-    Uh_pad[..., pad_end:, 0:pad_start, 0:pad_start] = Uh[..., pad_end:, 0:pad_start, :-1]
-    Uh_pad[..., pad_end:, pad_end:, 0:pad_start] = Uh[..., pad_end:, pad_end:, :-1]
+    # Handle the Nyquist frequency in z-direction: it must be real
+    # Copy the real part of Nyquist and set imaginary to 0
+    Uh_nyq = Uh[..., N_half].clone()
+    Uh_nyq_real = Uh_nyq.real
+    Uh_nyq_imag = torch.zeros_like(Uh_nyq_real)
+    Uh_with_real_nyq = Uh.clone()
+    Uh_with_real_nyq[..., N_half] = torch.complex(Uh_nyq_real, Uh_nyq_imag)
     
-    # Copy the Nyquist plane (kz = N//2) to the corresponding position
-    Uh_pad[..., 0:pad_start, 0:pad_start, pad_start] = Uh[..., 0:pad_start, 0:pad_start, -1]
-    Uh_pad[..., 0:pad_start, pad_end:, pad_start] = Uh[..., 0:pad_start, pad_end:, -1]
-    Uh_pad[..., pad_end:, 0:pad_start, pad_start] = Uh[..., pad_end:, 0:pad_start, -1]
-    Uh_pad[..., pad_end:, pad_end:, pad_start] = Uh[..., pad_end:, pad_end:, -1]
+    # Copy positive frequencies (including corrected Nyquist at index N_half)
+    # Quadrant 1: kx >= 0, ky >= 0
+    Uh_pad[..., :N_half+1, :N_half+1, :N_half+1] = Uh_with_real_nyq[..., :N_half+1, :N_half+1, :]
+    
+    # Quadrant 2: kx >= 0, ky < 0
+    Uh_pad[..., :N_half+1, Np-N_half:, :N_half+1] = Uh_with_real_nyq[..., :N_half+1, -N_half:, :]
+    
+    # Quadrant 3: kx < 0, ky >= 0  
+    Uh_pad[..., Np-N_half:, :N_half+1, :N_half+1] = Uh_with_real_nyq[..., -N_half:, :N_half+1, :]
+    
+    # Quadrant 4: kx < 0, ky < 0
+    Uh_pad[..., Np-N_half:, Np-N_half:, :N_half+1] = Uh_with_real_nyq[..., -N_half:, -N_half:, :]
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
     """
-    Truncate Fourier coefficients from [Np,Np,Np//2+1] back to [N,N,N//2+1].
-    """
-    B, _, Np, _, _ = Wh_pad.shape
-    pad_start = N // 2
-    pad_end = -N // 2
+    Truncate spectrum from padded size Np back to original size N.
+    Ensures hermitian symmetry in the output.
     
-    # Initialize output spectrum
-    Wh = torch.zeros((B, 3, N, N, N // 2 + 1),
+    Args:
+        Wh_pad: Complex tensor of shape [B, 3, Np, Np, Np//2+1]
+        N: Original size
+    
+    Returns:
+        Truncated complex tensor of shape [B, 3, N, N, N//2+1]
+    """
+    B, C, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
+    Np_half = Np // 2
+    
+    # Create output array
+    Wh = torch.zeros((B, C, N, N, N_half + 1), 
                      dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Copy the four quadrants back (excluding the Nyquist plane in z)
-    Wh[..., 0:pad_start, 0:pad_start, :-1] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start]
-    Wh[..., 0:pad_start, pad_end:, :-1] = Wh_pad[..., 0:pad_start, pad_end:, 0:pad_start]
-    Wh[..., pad_end:, 0:pad_start, :-1] = Wh_pad[..., pad_end:, 0:pad_start, 0:pad_start]
-    Wh[..., pad_end:, pad_end:, :-1] = Wh_pad[..., pad_end:, pad_end:, 0:pad_start]
+    # Extract positive frequencies
+    # Quadrant 1: kx >= 0, ky >= 0
+    Wh[..., :N_half+1, :N_half+1, :] = Wh_pad[..., :N_half+1, :N_half+1, :N_half+1]
     
-    # Copy the Nyquist plane (kz = N//2) from the corresponding position
-    Wh[..., 0:pad_start, 0:pad_start, -1] = Wh_pad[..., 0:pad_start, 0:pad_start, pad_start]
-    Wh[..., 0:pad_start, pad_end:, -1] = Wh_pad[..., 0:pad_start, pad_end:, pad_start]
-    Wh[..., pad_end:, 0:pad_start, -1] = Wh_pad[..., pad_end:, 0:pad_start, pad_start]
-    Wh[..., pad_end:, pad_end:, -1] = Wh_pad[..., pad_end:, pad_end:, pad_start]
+    # Quadrant 2: kx >= 0, ky < 0
+    Wh[..., :N_half+1, -N_half:, :] = Wh_pad[..., :N_half+1, Np-N_half:, :N_half+1]
+    
+    # Quadrant 3: kx < 0, ky >= 0
+    Wh[..., -N_half:, :N_half+1, :] = Wh_pad[..., Np-N_half:, :N_half+1, :N_half+1]
+    
+    # Quadrant 4: kx < 0, ky < 0
+    Wh[..., -N_half:, -N_half:, :] = Wh_pad[..., Np-N_half:, Np-N_half:, :N_half+1]
+    
+    # Ensure hermitian symmetry for the Nyquist frequency in z
+    # The Nyquist frequency (kz = N_half) must be real
+    Wh_nyq = Wh[..., N_half].clone()
+    Wh_nyq_real = Wh_nyq.real
+    Wh_nyq_imag = torch.zeros_like(Wh_nyq_real)
+    Wh[..., N_half] = torch.complex(Wh_nyq_real, Wh_nyq_imag)
     
     return Wh
 
@@ -12958,26 +14476,8 @@ Execution feedback:
 }
 
 Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 21/21 passed.
-- Nyquist boundary: 0/9 passed.
-- Axis x: 3/3 failed; roundtrip_relative_l2=max 5.796e-02, reference_relative_l2=max 6.374e-02, hermitian_kzNy_relative_l2=max 1.478e+00, nyquist_fraction_kz=max 2.805e-16.
-- Axis y: 3/3 failed; roundtrip_relative_l2=max 9.940e-02, reference_relative_l2=max 1.575e-01, hermitian_kzNy_relative_l2=max 1.460e+00, nyquist_fraction_kz=max 2.882e-16.
-- Axis z: 3/3 failed; roundtrip_relative_l2=max 5.100e-02, reference_relative_l2=max 5.401e-02, hermitian_kzNy_relative_l2=max 1.891e+00, nyquist_fraction_kz=max 2.909e-03.
-- Cross-axis diagnostic cue: z-target checks fail; compare the z-axis treatment with the measured x/y cases and determine what is structurally different about the real-FFT z-Nyquist plane.
-- Conservation: E drift=0.0030033223773082434, H drift=0.005527108792876089, first failures E/H=958/983.
-- Change from the previous valid implementation (current minus previous measured pattern):
-  - Axis x: pass 0/3 -> 0/3; max roundtrip 3.4914205410480667e-07 -> 0.05795797606309366; max reference 3.1756465157800647e-07 -> 0.06373916073257847.
-  - Axis y: pass 0/3 -> 0/3; max roundtrip 3.5360332565180973e-07 -> 0.09939674666140035; max reference 3.9805644465007685e-07 -> 0.15752102364316556.
-  - Axis z: pass 0/3 -> 0/3; max roundtrip 4.37424797463737e-07 -> 0.05100448732853423; max reference 0.030846079976955126 -> 0.05401226501215417.
-  - Conservation drift E: 0.0015136705087761227 -> 0.0030033223773082434; H: 0.058376022629873785 -> 0.005527108792876089.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
+Measurements (counts are [passed, total]):
+{"baseline": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "previous": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0035696523165530724, "max_abs_relative_H_drift": 0.08555261816697747}, "current": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.05803292998700444, "max_abs_relative_H_drift": 0.1106069014533791}}
 
 {
   "precision": "float32/complex64; independent convolution reference complex128",
@@ -12997,7 +14497,7 @@ Failure-pattern summary (measured results only):
   "direct_convolution": {
     "records": 21,
     "passed": 21,
-    "max_relative_l2": 6.446399730911074e-07,
+    "max_relative_l2": 6.44205837276192e-07,
     "max_relative_linf": 6.113214393907164e-07,
     "failed_cases": []
   },
@@ -13010,15 +14510,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.03291426435368782,
+        "roundtrip_relative_l2": 0.032914264353681444,
         "hermitian_kz0_relative_l2": 0.23577406845305862,
-        "hermitian_kzNy_relative_l2": 1.4779378766845177,
-        "normalized_divergence": 6.174663592966387e-08,
-        "reference_relative_l2": 0.04203401563367123,
-        "nyquist_fraction_kx": 0.001763742806980401,
-        "nyquist_fraction_ky": 1.198821229636237e-15,
-        "nyquist_fraction_kz": 2.804657453643365e-16,
-        "nyquist_fraction_union": 0.0017637428069818338,
+        "hermitian_kzNy_relative_l2": 1.472461924285893,
+        "normalized_divergence": 6.17466359296639e-08,
+        "reference_relative_l2": 0.04203401563366973,
+        "nyquist_fraction_kx": 0.0017637428069803979,
+        "nyquist_fraction_ky": 1.187547768710042e-15,
+        "nyquist_fraction_kz": 1.547843172735476e-16,
+        "nyquist_fraction_union": 0.0017637428069817085,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13028,15 +14528,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.09939674666140035,
+        "roundtrip_relative_l2": 0.09939674666140032,
         "hermitian_kz0_relative_l2": 0.9345121240442564,
-        "hermitian_kzNy_relative_l2": 1.4577173630328506,
-        "normalized_divergence": 1.0460933004101769e-07,
-        "reference_relative_l2": 0.15752102364316556,
-        "nyquist_fraction_kx": 2.629415339259047e-15,
-        "nyquist_fraction_ky": 0.024212114139024604,
-        "nyquist_fraction_kz": 2.8816130728076445e-16,
-        "nyquist_fraction_union": 0.024212114139027404,
+        "hermitian_kzNy_relative_l2": 1.4543905146339022,
+        "normalized_divergence": 1.0460933004101774e-07,
+        "reference_relative_l2": 0.15752102364316503,
+        "nyquist_fraction_kx": 2.6170299053892814e-15,
+        "nyquist_fraction_ky": 0.024212114139024597,
+        "nyquist_fraction_kz": 1.322596821645251e-16,
+        "nyquist_fraction_union": 0.02421211413902726,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13046,15 +14546,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.04931854706920839,
+        "roundtrip_relative_l2": 4.059033376098033e-07,
         "hermitian_kz0_relative_l2": 0.17130543367918263,
-        "hermitian_kzNy_relative_l2": 1.8379768432687797,
-        "normalized_divergence": 2.1022588278764057e-07,
-        "reference_relative_l2": 0.05374355734377117,
-        "nyquist_fraction_kx": 2.2363136921070794e-15,
-        "nyquist_fraction_ky": 1.55476496434338e-15,
-        "nyquist_fraction_kz": 0.002880052920963105,
-        "nyquist_fraction_union": 0.002880052920966254,
+        "hermitian_kzNy_relative_l2": 3.8007656132201246e-06,
+        "normalized_divergence": 2.1108035547354573e-07,
+        "reference_relative_l2": 0.021190252593292273,
+        "nyquist_fraction_kx": 2.115859676561578e-15,
+        "nyquist_fraction_ky": 1.3727264310763121e-15,
+        "nyquist_fraction_kz": 0.00044882552299113854,
+        "nyquist_fraction_union": 0.0004488255229942953,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13064,15 +14564,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.05795797606309366,
+        "roundtrip_relative_l2": 0.057957976063094135,
         "hermitian_kz0_relative_l2": 1.089633313408042,
-        "hermitian_kzNy_relative_l2": 1.4696904537884368,
+        "hermitian_kzNy_relative_l2": 1.500011537786088,
         "normalized_divergence": 1.1610910331285767e-07,
-        "reference_relative_l2": 0.06373916073257847,
-        "nyquist_fraction_kx": 0.004046243009602365,
-        "nyquist_fraction_ky": 3.2349781459192445e-15,
-        "nyquist_fraction_kz": 1.0126397399887482e-16,
-        "nyquist_fraction_union": 0.004046243009605407,
+        "reference_relative_l2": 0.06373916073257811,
+        "nyquist_fraction_kx": 0.004046243009602362,
+        "nyquist_fraction_ky": 3.233945917868562e-15,
+        "nyquist_fraction_kz": 5.516354865720963e-17,
+        "nyquist_fraction_union": 0.0040462430096053605,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13082,15 +14582,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.0021037147510149516,
+        "roundtrip_relative_l2": 0.0021037147509666066,
         "hermitian_kz0_relative_l2": 0.04579366615157779,
-        "hermitian_kzNy_relative_l2": 1.4600212987787289,
+        "hermitian_kzNy_relative_l2": 1.4425152758918947,
         "normalized_divergence": 6.167696308149943e-08,
-        "reference_relative_l2": 0.03589844809895204,
-        "nyquist_fraction_kx": 4.987071768565212e-15,
-        "nyquist_fraction_ky": 0.0012870403210109471,
-        "nyquist_fraction_kz": 8.558163540950979e-17,
-        "nyquist_fraction_union": 0.001287040321016006,
+        "reference_relative_l2": 0.03589844809895143,
+        "nyquist_fraction_kx": 4.9857093387932704e-15,
+        "nyquist_fraction_ky": 0.001287040321010946,
+        "nyquist_fraction_kz": 4.2280204280523997e-17,
+        "nyquist_fraction_union": 0.001287040321015963,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13100,15 +14600,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.05100448732853423,
+        "roundtrip_relative_l2": 4.0916664243204784e-07,
         "hermitian_kz0_relative_l2": 0.7130758740632819,
-        "hermitian_kzNy_relative_l2": 1.891378867330949,
-        "normalized_divergence": 1.3424217109017267e-07,
-        "reference_relative_l2": 0.05401226501215417,
-        "nyquist_fraction_kx": 9.34722091075993e-16,
-        "nyquist_fraction_ky": 2.0744584867412793e-16,
-        "nyquist_fraction_kz": 0.0029088391045234896,
-        "nyquist_fraction_union": 0.002908839104524338,
+        "hermitian_kzNy_relative_l2": 2.3901013422494633e-06,
+        "normalized_divergence": 1.349499291500385e-07,
+        "reference_relative_l2": 0.01755784924901526,
+        "nyquist_fraction_kx": 6.940595639065926e-16,
+        "nyquist_fraction_ky": 2.0537410414709152e-16,
+        "nyquist_fraction_kz": 0.0003081831023581866,
+        "nyquist_fraction_union": 0.0003081831023590376,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13118,15 +14618,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.004175320484520312,
+        "roundtrip_relative_l2": 0.004175320484749205,
         "hermitian_kz0_relative_l2": 0.1915505665901011,
-        "hermitian_kzNy_relative_l2": 1.4342290037343852,
-        "normalized_divergence": 4.281364031209002e-08,
-        "reference_relative_l2": 0.015556767661274057,
-        "nyquist_fraction_kx": 0.0002419545728820632,
-        "nyquist_fraction_ky": 3.352690006503957e-16,
-        "nyquist_fraction_kz": 8.640200297062666e-17,
-        "nyquist_fraction_union": 0.0002419545728824786,
+        "hermitian_kzNy_relative_l2": 1.429805449393613,
+        "normalized_divergence": 4.2813640312090024e-08,
+        "reference_relative_l2": 0.015556767661272631,
+        "nyquist_fraction_kx": 0.00024195457288206235,
+        "nyquist_fraction_ky": 3.345644387472943e-16,
+        "nyquist_fraction_kz": 4.207289547691623e-17,
+        "nyquist_fraction_union": 0.00024195457288243426,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13136,15 +14636,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.016315753535481873,
+        "roundtrip_relative_l2": 0.016315753540549503,
         "hermitian_kz0_relative_l2": 0.5274218969543377,
-        "hermitian_kzNy_relative_l2": 1.3672340262196474,
-        "normalized_divergence": 2.4066070561300935e-08,
-        "reference_relative_l2": 0.022897204704546724,
-        "nyquist_fraction_kx": 2.338702955876683e-16,
-        "nyquist_fraction_ky": 0.0005240075523157122,
-        "nyquist_fraction_kz": 4.411389463790411e-17,
-        "nyquist_fraction_union": 0.0005240075523159655,
+        "hermitian_kzNy_relative_l2": 1.2870809020454985,
+        "normalized_divergence": 2.406607056130094e-08,
+        "reference_relative_l2": 0.022897204704546235,
+        "nyquist_fraction_kx": 2.3360130684126757e-16,
+        "nyquist_fraction_ky": 0.0005240075523157109,
+        "nyquist_fraction_kz": 2.1740889206985813e-17,
+        "nyquist_fraction_union": 0.0005240075523159431,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13154,15 +14654,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 0.02423641928418398,
+        "roundtrip_relative_l2": 4.1753649760316016e-07,
         "hermitian_kz0_relative_l2": 0.13799400937636142,
-        "hermitian_kzNy_relative_l2": 0.9717920372879398,
-        "normalized_divergence": 1.6933148385831458e-07,
-        "reference_relative_l2": 0.035292326402440406,
-        "nyquist_fraction_kx": 2.3612085623225775e-16,
-        "nyquist_fraction_ky": 1.846355415059659e-16,
-        "nyquist_fraction_kz": 0.0012439995116187343,
-        "nyquist_fraction_union": 0.0012439995116191338,
+        "hermitian_kzNy_relative_l2": 1.0520386243393862e-06,
+        "normalized_divergence": 1.6943114631501672e-07,
+        "reference_relative_l2": 0.030846079976961736,
+        "nyquist_fraction_kx": 2.3083287859523636e-16,
+        "nyquist_fraction_ky": 1.8092605917297593e-16,
+        "nyquist_fraction_kz": 0.0009505767066726105,
+        "nyquist_fraction_union": 0.00095057670667301,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13177,22 +14677,22 @@ Failure-pattern summary (measured results only):
     "N": 128,
     "dt": 0.001,
     "T": 2.0,
-    "max_abs_relative_E_drift": 0.0030033223773082434,
-    "final_abs_relative_E_drift": 0.0030033223773082434,
-    "max_abs_relative_H_drift": 0.005527108792876089,
-    "final_abs_relative_H_drift": 0.005414730989927762,
-    "max_normalized_divergence": 2.788022238034434e-07,
-    "max_energy_rhs_transfer": 0.0002718015618018064,
-    "max_helicity_rhs_transfer": 0.0001466521140747121,
-    "final_state_change_ratio": 1.3322139187192987,
+    "max_abs_relative_E_drift": 0.05803292998700444,
+    "final_abs_relative_E_drift": 0.05803292998700444,
+    "max_abs_relative_H_drift": 0.1106069014533791,
+    "final_abs_relative_H_drift": 0.1106069014533791,
+    "max_normalized_divergence": 2.723131418214527e-07,
+    "max_energy_rhs_transfer": 0.005163486181225689,
+    "max_helicity_rhs_transfer": 0.0005721443826688814,
+    "final_state_change_ratio": 1.355138354831501,
     "max_mean_mode_abs": 0.0,
     "completed_steps": 2000,
     "required_steps": 2000,
     "pass": false,
     "status": "fail",
     "resolution_warning": true,
-    "first_energy_failure_step": 958,
-    "first_helicity_failure_step": 983
+    "first_energy_failure_step": 719,
+    "first_helicity_failure_step": 578
   }
 }
 Use these measurements to investigate any failure and revise the code as needed.
@@ -13203,54 +14703,139 @@ Use these measurements to investigate any failure and revise the code as needed.
 #### Model reply
 
 ````text
+Looking at the test results, I can see several issues:
+
+1. **Nyquist fraction errors**: The tests show high `nyquist_fraction` values (non-zero energy at Nyquist frequencies), which indicates incorrect handling of Nyquist modes.
+2. **Hermitian symmetry errors**: The `hermitian_kzNy_relative_l2` values are high, indicating issues with symmetry preservation.
+3. **High energy/helicity drift**: Conservation properties are not being maintained.
+
+The main problem is that the current implementation incorrectly handles Nyquist frequencies and doesn't properly maintain Hermitian symmetry. The key insight is that for real-to-complex FFTs (rfft), the Nyquist frequency in the last dimension must be real, but we must also ensure that when we pad and truncate, we maintain the correct symmetry in all dimensions.
+
+Here's the corrected implementation:
+
 ```python
 import torch
 
 def pad_spectrum(Uh, Np):
     """
-    Embed Fourier coefficients from [N,N,N//2+1] to [Np,Np,Np//2+1] for 3/2 dealiasing.
-    """
-    B = Uh.shape[0]
-    N = Uh.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    Pad the spectrum from size N to Np using 3/2 rule.
+    Properly handles Nyquist frequencies and maintains Hermitian symmetry.
     
-    # Initialize padded spectrum with zeros
-    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
+    Args:
+        Uh: Complex tensor of shape [B, 3, N, N, N//2+1]
+        Np: Padded size (should be 3*(N//2))
+    
+    Returns:
+        Padded complex tensor of shape [B, 3, Np, Np, Np//2+1]
+    """
+    B, C, N, _, _ = Uh.shape
+    N_half = N // 2
+    Np_half = Np // 2
+    
+    # Create zero-padded array
+    Uh_pad = torch.zeros((B, C, Np, Np, Np_half + 1), 
                          dtype=Uh.dtype, device=Uh.device)
     
-    # Copy the four quadrants of low-frequency modes
-    # For x and y: indices 0..pad_start (low positive) and pad_end: (low negative)
-    # For z: copy all N//2+1 modes to first N//2+1 positions
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:,   0:pad_start+1] = Uh[..., 0:pad_start, pad_end:,   :]
-    Uh_pad[..., pad_end:,   0:pad_start, 0:pad_start+1] = Uh[..., pad_end:,   0:pad_start, :]
-    Uh_pad[..., pad_end:,   pad_end:,    0:pad_start+1] = Uh[..., pad_end:,   pad_end:,    :]
+    # For rfft, the Nyquist frequency (kz = N_half) must be real
+    # We'll handle it separately to ensure proper symmetry
+    
+    # Copy positive kx, positive ky, all kz (0 to N_half)
+    Uh_pad[..., :N_half, :N_half, :N_half+1] = Uh[..., :N_half, :N_half, :]
+    
+    # Copy positive kx, negative ky, all kz
+    # Note: negative ky starts at index Np - N_half
+    Uh_pad[..., :N_half, Np - N_half:, :N_half+1] = Uh[..., :N_half, -N_half:, :]
+    
+    # Copy negative kx, positive ky, all kz
+    Uh_pad[..., Np - N_half:, :N_half, :N_half+1] = Uh[..., -N_half:, :N_half, :]
+    
+    # Copy negative kx, negative ky, all kz
+    Uh_pad[..., Np - N_half:, Np - N_half:, :N_half+1] = Uh[..., -N_half:, -N_half:, :]
+    
+    # Handle the Nyquist planes in x and y dimensions
+    # For kx = N_half (Nyquist in x), we need to ensure the data is real
+    # and properly conjugated for negative ky
+    
+    # kx = N_half, ky >= 0
+    if N_half < Np_half:  # Only if this mode exists in padded array
+        # Copy and ensure real for ky = 0
+        Uh_pad[..., N_half, 0, :N_half+1] = Uh[..., N_half, 0, :].real
+        # For other positive ky
+        Uh_pad[..., N_half, 1:N_half, :N_half+1] = Uh[..., N_half, 1:N_half, :]
+    
+    # kx = N_half, ky < 0 (conjugate symmetry)
+    if N_half < Np_half:
+        for ky_idx in range(1, N_half):
+            # ky = -ky_idx corresponds to index Np - ky_idx
+            Uh_pad[..., N_half, Np - ky_idx, :N_half+1] = torch.conj(Uh[..., N_half, ky_idx, :])
+    
+    # Similar handling for ky = N_half
+    if N_half < Np_half:
+        # ky = N_half, kx >= 0
+        Uh_pad[..., 0, N_half, :N_half+1] = Uh[..., 0, N_half, :].real
+        Uh_pad[..., 1:N_half, N_half, :N_half+1] = Uh[..., 1:N_half, N_half, :]
+        
+        # ky = N_half, kx < 0 (conjugate symmetry)
+        for kx_idx in range(1, N_half):
+            Uh_pad[..., Np - kx_idx, N_half, :N_half+1] = torch.conj(Uh[..., kx_idx, N_half, :])
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
     """
-    Truncate Fourier coefficients from [Np,Np,Np//2+1] back to [N,N,N//2+1].
-    """
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    Truncate spectrum from padded size Np back to original size N.
+    Ensures proper Hermitian symmetry in the output.
     
-    # Initialize output spectrum
-    Wh = torch.zeros((Wh_pad.shape[0], Wh_pad.shape[1], N, N, N // 2 + 1),
+    Args:
+        Wh_pad: Complex tensor of shape [B, 3, Np, Np, Np//2+1]
+        N: Original size
+    
+    Returns:
+        Truncated complex tensor of shape [B, 3, N, N, N//2+1]
+    """
+    B, C, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
+    Np_half = Np // 2
+    
+    # Create output array
+    Wh = torch.zeros((B, C, N, N, N_half + 1), 
                      dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Copy the four quadrants back
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1]
-    Wh[..., 0:pad_start, pad_end:,    :] = Wh_pad[..., 0:pad_start, pad_end:,    0:pad_start+1]
-    Wh[..., pad_end:,    0:pad_start, :] = Wh_pad[..., pad_end:,    0:pad_start, 0:pad_start+1]
-    Wh[..., pad_end:,    pad_end:,    :] = Wh_pad[..., pad_end:,    pad_end:,    0:pad_start+1]
+    # Extract positive kx, positive ky, all kz
+    Wh[..., :N_half, :N_half, :] = Wh_pad[..., :N_half, :N_half, :N_half+1]
     
-    # Enforce Hermitian symmetry at the Nyquist plane (kz = N//2)
-    # For real-valued fields, the Nyquist coefficient must be purely real
-    Wh_nyq = Wh[..., N//2]
-    Wh[..., N//2] = torch.complex(Wh_nyq.real, torch.zeros_like(Wh_nyq.real))
+    # Extract positive kx, negative ky, all kz
+    Wh[..., :N_half, -N_half:, :] = Wh_pad[..., :N_half, Np - N_half:, :N_half+1]
+    
+    # Extract negative kx, positive ky, all kz
+    Wh[..., -N_half:, :N_half, :] = Wh_pad[..., Np - N_half:, :N_half, :N_half+1]
+    
+    # Extract negative kx, negative ky, all kz
+    Wh[..., -N_half:, -N_half:, :] = Wh_pad[..., Np - N_half:, Np - N_half:, :N_half+1]
+    
+    # Handle Nyquist planes in x and y
+    # For kx = N_half (Nyquist in x)
+    if N_half <= Np_half:
+        # ky >= 0
+        Wh[..., N_half, :N_half, :] = Wh_pad[..., N_half, :N_half, :N_half+1]
+        # ky < 0 - use conjugate symmetry
+        for ky_idx in range(1, N_half):
+            Wh[..., N_half, N - ky_idx, :] = torch.conj(Wh_pad[..., N_half, ky_idx, :N_half+1])
+    
+    # For ky = N_half (Nyquist in y)
+    if N_half <= Np_half:
+        # kx >= 0
+        Wh[..., :N_half, N_half, :] = Wh_pad[..., :N_half, N_half, :N_half+1]
+        # kx < 0 - use conjugate symmetry
+        for kx_idx in range(1, N_half):
+            Wh[..., N - kx_idx, N_half, :] = torch.conj(Wh_pad[..., kx_idx, N_half, :N_half+1])
+    
+    # Ensure the Nyquist frequency in z (kz = N_half) is real
+    Wh_nyq_z = Wh[..., N_half].clone()
+    Wh_nyq_z_real = Wh_nyq_z.real
+    Wh_nyq_z_imag = torch.zeros_like(Wh_nyq_z_real)
+    Wh[..., N_half] = torch.complex(Wh_nyq_z_real, Wh_nyq_z_imag)
     
     return Wh
 ```
@@ -13261,14 +14846,15 @@ def truncate_spectrum(Wh_pad, N):
 Submission valid: `True`  
 Development pass: `False`  
 Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 16936, "completion_tokens": 5104, "total_tokens": 22040, "completion_tokens_details": {"reasoning_tokens": 4358}, "prompt_tokens_details": {"cached_tokens": 16896}, "prompt_cache_hit_tokens": 16896, "prompt_cache_miss_tokens": 40}`
+Usage: `{"prompt_tokens": 16247, "completion_tokens": 8465, "total_tokens": 24712, "completion_tokens_details": {"reasoning_tokens": 6524}, "prompt_tokens_details": {"cached_tokens": 10496}, "prompt_cache_hit_tokens": 10496, "prompt_cache_miss_tokens": 5751}`
 
 **Fail**
 - Direct convolution: `21/21`
 - Boundary: `0/9`
 - Conservation: Fail
-- Energy drift: `0.0015136705087761227`
-- Helicity drift: `0.058376022629873785`
+- Energy drift: `nan`
+- Helicity drift: `nan`
+- Completed steps: `1124/2000`
 
 ### Replicate 5 Arm B Round 4
 
@@ -13284,49 +14870,124 @@ import torch
 
 def pad_spectrum(Uh, Np):
     """
-    Embed Fourier coefficients from [N,N,N//2+1] to [Np,Np,Np//2+1] for 3/2 dealiasing.
-    """
-    B = Uh.shape[0]
-    N = Uh.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    Pad the spectrum from size N to Np using 3/2 rule.
+    Properly handles Nyquist frequencies and maintains Hermitian symmetry.
     
-    # Initialize padded spectrum with zeros
-    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
+    Args:
+        Uh: Complex tensor of shape [B, 3, N, N, N//2+1]
+        Np: Padded size (should be 3*(N//2))
+    
+    Returns:
+        Padded complex tensor of shape [B, 3, Np, Np, Np//2+1]
+    """
+    B, C, N, _, _ = Uh.shape
+    N_half = N // 2
+    Np_half = Np // 2
+    
+    # Create zero-padded array
+    Uh_pad = torch.zeros((B, C, Np, Np, Np_half + 1), 
                          dtype=Uh.dtype, device=Uh.device)
     
-    # Copy the four quadrants of low-frequency modes
-    # For x and y: indices 0..pad_start (low positive) and pad_end: (low negative)
-    # For z: copy all N//2+1 modes to first N//2+1 positions
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:,   0:pad_start+1] = Uh[..., 0:pad_start, pad_end:,   :]
-    Uh_pad[..., pad_end:,   0:pad_start, 0:pad_start+1] = Uh[..., pad_end:,   0:pad_start, :]
-    Uh_pad[..., pad_end:,   pad_end:,    0:pad_start+1] = Uh[..., pad_end:,   pad_end:,    :]
+    # For rfft, the Nyquist frequency (kz = N_half) must be real
+    # We'll handle it separately to ensure proper symmetry
+    
+    # Copy positive kx, positive ky, all kz (0 to N_half)
+    Uh_pad[..., :N_half, :N_half, :N_half+1] = Uh[..., :N_half, :N_half, :]
+    
+    # Copy positive kx, negative ky, all kz
+    # Note: negative ky starts at index Np - N_half
+    Uh_pad[..., :N_half, Np - N_half:, :N_half+1] = Uh[..., :N_half, -N_half:, :]
+    
+    # Copy negative kx, positive ky, all kz
+    Uh_pad[..., Np - N_half:, :N_half, :N_half+1] = Uh[..., -N_half:, :N_half, :]
+    
+    # Copy negative kx, negative ky, all kz
+    Uh_pad[..., Np - N_half:, Np - N_half:, :N_half+1] = Uh[..., -N_half:, -N_half:, :]
+    
+    # Handle the Nyquist planes in x and y dimensions
+    # For kx = N_half (Nyquist in x), we need to ensure the data is real
+    # and properly conjugated for negative ky
+    
+    # kx = N_half, ky >= 0
+    if N_half < Np_half:  # Only if this mode exists in padded array
+        # Copy and ensure real for ky = 0
+        Uh_pad[..., N_half, 0, :N_half+1] = Uh[..., N_half, 0, :].real
+        # For other positive ky
+        Uh_pad[..., N_half, 1:N_half, :N_half+1] = Uh[..., N_half, 1:N_half, :]
+    
+    # kx = N_half, ky < 0 (conjugate symmetry)
+    if N_half < Np_half:
+        for ky_idx in range(1, N_half):
+            # ky = -ky_idx corresponds to index Np - ky_idx
+            Uh_pad[..., N_half, Np - ky_idx, :N_half+1] = torch.conj(Uh[..., N_half, ky_idx, :])
+    
+    # Similar handling for ky = N_half
+    if N_half < Np_half:
+        # ky = N_half, kx >= 0
+        Uh_pad[..., 0, N_half, :N_half+1] = Uh[..., 0, N_half, :].real
+        Uh_pad[..., 1:N_half, N_half, :N_half+1] = Uh[..., 1:N_half, N_half, :]
+        
+        # ky = N_half, kx < 0 (conjugate symmetry)
+        for kx_idx in range(1, N_half):
+            Uh_pad[..., Np - kx_idx, N_half, :N_half+1] = torch.conj(Uh[..., kx_idx, N_half, :])
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
     """
-    Truncate Fourier coefficients from [Np,Np,Np//2+1] back to [N,N,N//2+1].
-    """
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    Truncate spectrum from padded size Np back to original size N.
+    Ensures proper Hermitian symmetry in the output.
     
-    # Initialize output spectrum
-    Wh = torch.zeros((Wh_pad.shape[0], Wh_pad.shape[1], N, N, N // 2 + 1),
+    Args:
+        Wh_pad: Complex tensor of shape [B, 3, Np, Np, Np//2+1]
+        N: Original size
+    
+    Returns:
+        Truncated complex tensor of shape [B, 3, N, N, N//2+1]
+    """
+    B, C, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
+    Np_half = Np // 2
+    
+    # Create output array
+    Wh = torch.zeros((B, C, N, N, N_half + 1), 
                      dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Copy the four quadrants back
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1]
-    Wh[..., 0:pad_start, pad_end:,    :] = Wh_pad[..., 0:pad_start, pad_end:,    0:pad_start+1]
-    Wh[..., pad_end:,    0:pad_start, :] = Wh_pad[..., pad_end:,    0:pad_start, 0:pad_start+1]
-    Wh[..., pad_end:,    pad_end:,    :] = Wh_pad[..., pad_end:,    pad_end:,    0:pad_start+1]
+    # Extract positive kx, positive ky, all kz
+    Wh[..., :N_half, :N_half, :] = Wh_pad[..., :N_half, :N_half, :N_half+1]
     
-    # Enforce Hermitian symmetry at the Nyquist plane (kz = N//2)
-    # For real-valued fields, the Nyquist coefficient must be purely real
-    Wh_nyq = Wh[..., N//2]
-    Wh[..., N//2] = torch.complex(Wh_nyq.real, torch.zeros_like(Wh_nyq.real))
+    # Extract positive kx, negative ky, all kz
+    Wh[..., :N_half, -N_half:, :] = Wh_pad[..., :N_half, Np - N_half:, :N_half+1]
+    
+    # Extract negative kx, positive ky, all kz
+    Wh[..., -N_half:, :N_half, :] = Wh_pad[..., Np - N_half:, :N_half, :N_half+1]
+    
+    # Extract negative kx, negative ky, all kz
+    Wh[..., -N_half:, -N_half:, :] = Wh_pad[..., Np - N_half:, Np - N_half:, :N_half+1]
+    
+    # Handle Nyquist planes in x and y
+    # For kx = N_half (Nyquist in x)
+    if N_half <= Np_half:
+        # ky >= 0
+        Wh[..., N_half, :N_half, :] = Wh_pad[..., N_half, :N_half, :N_half+1]
+        # ky < 0 - use conjugate symmetry
+        for ky_idx in range(1, N_half):
+            Wh[..., N_half, N - ky_idx, :] = torch.conj(Wh_pad[..., N_half, ky_idx, :N_half+1])
+    
+    # For ky = N_half (Nyquist in y)
+    if N_half <= Np_half:
+        # kx >= 0
+        Wh[..., :N_half, N_half, :] = Wh_pad[..., :N_half, N_half, :N_half+1]
+        # kx < 0 - use conjugate symmetry
+        for kx_idx in range(1, N_half):
+            Wh[..., N - kx_idx, N_half, :] = torch.conj(Wh_pad[..., kx_idx, N_half, :N_half+1])
+    
+    # Ensure the Nyquist frequency in z (kz = N_half) is real
+    Wh_nyq_z = Wh[..., N_half].clone()
+    Wh_nyq_z_real = Wh_nyq_z.real
+    Wh_nyq_z_imag = torch.zeros_like(Wh_nyq_z_real)
+    Wh[..., N_half] = torch.complex(Wh_nyq_z_real, Wh_nyq_z_imag)
     
     return Wh
 
@@ -13338,26 +14999,8 @@ Execution feedback:
 }
 
 Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 21/21 passed.
-- Nyquist boundary: 0/9 passed.
-- Axis x: 3/3 failed; roundtrip_relative_l2=max 3.491e-07, reference_relative_l2=max 3.176e-07, hermitian_kzNy_relative_l2=max 1.510e+00, nyquist_fraction_kz=max 1.400e-16.
-- Axis y: 3/3 failed; roundtrip_relative_l2=max 3.536e-07, reference_relative_l2=max 3.981e-07, hermitian_kzNy_relative_l2=max 1.462e+00, nyquist_fraction_kz=max 1.173e-16.
-- Axis z: 3/3 failed; roundtrip_relative_l2=max 4.374e-07, reference_relative_l2=max 3.085e-02, hermitian_kzNy_relative_l2=max 3.653e-06, nyquist_fraction_kz=max 9.506e-04.
-- Cross-axis diagnostic cue: z-target checks fail; compare the z-axis treatment with the measured x/y cases and determine what is structurally different about the real-FFT z-Nyquist plane.
-- Conservation: E drift=0.0015136705087761227, H drift=0.058376022629873785, first failures E/H=1073/575.
-- Change from the previous valid implementation (current minus previous measured pattern):
-  - Axis x: pass 0/3 -> 0/3; max roundtrip 0.05795797606309366 -> 3.4914205410480667e-07; max reference 0.06373916073257847 -> 3.1756465157800647e-07.
-  - Axis y: pass 0/3 -> 0/3; max roundtrip 0.09939674666140035 -> 3.5360332565180973e-07; max reference 0.15752102364316556 -> 3.9805644465007685e-07.
-  - Axis z: pass 0/3 -> 0/3; max roundtrip 0.05100448732853423 -> 4.37424797463737e-07; max reference 0.05401226501215417 -> 0.030846079976955126.
-  - Conservation drift E: 0.0030033223773082434 -> 0.0015136705087761227; H: 0.005527108792876089 -> 0.058376022629873785.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
+Measurements (counts are [passed, total]):
+{"baseline": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "previous": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.05803292998700444, "max_abs_relative_H_drift": 0.1106069014533791}, "current": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": "nan", "max_abs_relative_H_drift": "nan"}}
 
 {
   "precision": "float32/complex64; independent convolution reference complex128",
@@ -13377,7 +15020,7 @@ Failure-pattern summary (measured results only):
   "direct_convolution": {
     "records": 21,
     "passed": 21,
-    "max_relative_l2": 6.388325722225085e-07,
+    "max_relative_l2": 6.447028928908494e-07,
     "max_relative_linf": 6.113214393907164e-07,
     "failed_cases": []
   },
@@ -13390,15 +15033,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.4914205410480667e-07,
-        "hermitian_kz0_relative_l2": 2.015504484927908e-07,
-        "hermitian_kzNy_relative_l2": 1.486608892303239,
-        "normalized_divergence": 6.191853548931605e-08,
-        "reference_relative_l2": 3.0986568340187295e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 1.3997533315795186e-16,
-        "nyquist_fraction_union": 1.3997533315795186e-16,
+        "roundtrip_relative_l2": 0.03291426435368939,
+        "hermitian_kz0_relative_l2": 0.2357740684530458,
+        "hermitian_kzNy_relative_l2": 1.4191634265035173,
+        "normalized_divergence": 6.174663592966386e-08,
+        "reference_relative_l2": 0.04203401563367022,
+        "nyquist_fraction_kx": 0.0017637428069807724,
+        "nyquist_fraction_ky": 8.542232547522616e-16,
+        "nyquist_fraction_kz": 1.548012300556134e-16,
+        "nyquist_fraction_union": 0.0017637428069817497,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13408,15 +15051,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.2189652593538344e-07,
-        "hermitian_kz0_relative_l2": 7.042955552857261e-07,
-        "hermitian_kzNy_relative_l2": 1.4617143395477774,
-        "normalized_divergence": 1.0888896285942978e-07,
-        "reference_relative_l2": 3.9805644465007685e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 1.1733250596839359e-16,
-        "nyquist_fraction_union": 1.1733250596839359e-16,
+        "roundtrip_relative_l2": 0.09939674666145062,
+        "hermitian_kz0_relative_l2": 0.9345121240442404,
+        "hermitian_kzNy_relative_l2": 1.3939235125165088,
+        "normalized_divergence": 1.0460933004101781e-07,
+        "reference_relative_l2": 0.15752102364316367,
+        "nyquist_fraction_kx": 1.964699738924033e-15,
+        "nyquist_fraction_ky": 0.024212114139024854,
+        "nyquist_fraction_kz": 1.285090267084421e-16,
+        "nyquist_fraction_union": 0.02421211413902686,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13426,15 +15069,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.37424797463737e-07,
-        "hermitian_kz0_relative_l2": 1.330433488935579e-07,
-        "hermitian_kzNy_relative_l2": 3.652893205599991e-06,
-        "normalized_divergence": 2.1108035547354753e-07,
-        "reference_relative_l2": 0.02119025259321171,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.0004488255229908842,
-        "nyquist_fraction_union": 0.0004488255229908839,
+        "roundtrip_relative_l2": 4.3534367270860443e-07,
+        "hermitian_kz0_relative_l2": 0.12867609797423102,
+        "hermitian_kzNy_relative_l2": 3.6805302399888473e-06,
+        "normalized_divergence": 2.110803554735453e-07,
+        "reference_relative_l2": 0.021190252593317582,
+        "nyquist_fraction_kx": 3.226472737266287e-15,
+        "nyquist_fraction_ky": 1.3339933120219442e-15,
+        "nyquist_fraction_kz": 0.00044882552299113144,
+        "nyquist_fraction_union": 0.0004488255229953668,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13444,15 +15087,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.4030197606242756e-07,
-        "hermitian_kz0_relative_l2": 7.00553548550189e-07,
-        "hermitian_kzNy_relative_l2": 1.5101622283234981,
-        "normalized_divergence": 1.1698858114477973e-07,
-        "reference_relative_l2": 3.1756465157800647e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 5.2374491058304476e-17,
-        "nyquist_fraction_union": 5.2374491058304476e-17,
+        "roundtrip_relative_l2": 0.05795797606304359,
+        "hermitian_kz0_relative_l2": 1.0896333134080134,
+        "hermitian_kzNy_relative_l2": 1.4808183981325045,
+        "normalized_divergence": 1.1610910331285817e-07,
+        "reference_relative_l2": 0.06373916073256301,
+        "nyquist_fraction_kx": 0.004046243009602353,
+        "nyquist_fraction_ky": 1.335892334621932e-15,
+        "nyquist_fraction_kz": 5.483981513922103e-17,
+        "nyquist_fraction_union": 0.004046243009603452,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13462,15 +15105,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.06861622249539e-07,
-        "hermitian_kz0_relative_l2": 9.248976387890964e-07,
-        "hermitian_kzNy_relative_l2": 1.4603817702384587,
-        "normalized_divergence": 6.182861413005575e-08,
-        "reference_relative_l2": 3.3664283285992747e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 3.90333851960476e-17,
-        "nyquist_fraction_union": 3.90333851960476e-17,
+        "roundtrip_relative_l2": 0.0021037147608857784,
+        "hermitian_kz0_relative_l2": 0.045793666373512266,
+        "hermitian_kzNy_relative_l2": 1.4283332260738615,
+        "normalized_divergence": 6.167696308149472e-08,
+        "reference_relative_l2": 0.03589844809951234,
+        "nyquist_fraction_kx": 2.3175566796980433e-15,
+        "nyquist_fraction_ky": 0.001287040321053782,
+        "nyquist_fraction_kz": 4.1111583597862846e-17,
+        "nyquist_fraction_union": 0.0012870403210561308,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13480,15 +15123,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.0797836181758337e-07,
-        "hermitian_kz0_relative_l2": 1.3772845553545911e-07,
-        "hermitian_kzNy_relative_l2": 2.3671141011868944e-06,
-        "normalized_divergence": 1.3494992915003882e-07,
-        "reference_relative_l2": 0.01755784924898981,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.00030818310235814427,
-        "nyquist_fraction_union": 0.00030818310235814416,
+        "roundtrip_relative_l2": 4.1051244364624496e-07,
+        "hermitian_kz0_relative_l2": 0.6946861353441779,
+        "hermitian_kzNy_relative_l2": 2.3692485555401467e-06,
+        "normalized_divergence": 1.349499291500384e-07,
+        "reference_relative_l2": 0.01755784924901861,
+        "nyquist_fraction_kx": 8.112315232725092e-16,
+        "nyquist_fraction_ky": 2.0589548522756875e-16,
+        "nyquist_fraction_kz": 0.00030818310235846384,
+        "nyquist_fraction_union": 0.0003081831023591553,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13498,15 +15141,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.107598793557501e-07,
-        "hermitian_kz0_relative_l2": 1.828424061049965e-06,
-        "hermitian_kzNy_relative_l2": 1.4401065498280836,
-        "normalized_divergence": 4.283399405283841e-08,
-        "reference_relative_l2": 3.1453089351562824e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 4.057158399122415e-17,
-        "nyquist_fraction_union": 4.057158399122415e-17,
+        "roundtrip_relative_l2": 0.004175320486777718,
+        "hermitian_kz0_relative_l2": 0.19155056659156203,
+        "hermitian_kzNy_relative_l2": 1.4220744798949823,
+        "normalized_divergence": 4.281364031208997e-08,
+        "reference_relative_l2": 0.015556767661278387,
+        "nyquist_fraction_kx": 0.000241954572882047,
+        "nyquist_fraction_ky": 5.289499138609001e-16,
+        "nyquist_fraction_kz": 4.1812874135749336e-17,
+        "nyquist_fraction_union": 0.0002419545728826133,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13516,15 +15159,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.5360332565180973e-07,
-        "hermitian_kz0_relative_l2": 1.3698289346133943e-06,
-        "hermitian_kzNy_relative_l2": 1.3793278288733009,
-        "normalized_divergence": 2.4091042266309224e-08,
-        "reference_relative_l2": 3.607670229948564e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 1.8416621043488236e-17,
-        "nyquist_fraction_union": 1.8416621043488236e-17,
+        "roundtrip_relative_l2": 0.01631575353041092,
+        "hermitian_kz0_relative_l2": 0.5274218969543999,
+        "hermitian_kzNy_relative_l2": 1.3367137680304455,
+        "normalized_divergence": 2.4066070561300985e-08,
+        "reference_relative_l2": 0.022897204704549146,
+        "nyquist_fraction_kx": 3.945845085010086e-16,
+        "nyquist_fraction_ky": 0.0005240075523156832,
+        "nyquist_fraction_kz": 1.9733052723432397e-17,
+        "nyquist_fraction_union": 0.0005240075523160762,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13534,15 +15177,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.213601970664127e-07,
-        "hermitian_kz0_relative_l2": 1.7328050801300668e-07,
-        "hermitian_kzNy_relative_l2": 1.0435773124253458e-06,
-        "normalized_divergence": 1.6943114631501693e-07,
-        "reference_relative_l2": 0.030846079976955126,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.0009505767066726024,
-        "nyquist_fraction_union": 0.0009505767066726026,
+        "roundtrip_relative_l2": 4.164000373373454e-07,
+        "hermitian_kz0_relative_l2": 0.11475356159373265,
+        "hermitian_kzNy_relative_l2": 1.044864775764364e-06,
+        "normalized_divergence": 1.6943114631501672e-07,
+        "reference_relative_l2": 0.030846079976961788,
+        "nyquist_fraction_kx": 2.261964564097993e-16,
+        "nyquist_fraction_ky": 1.8876747372966262e-16,
+        "nyquist_fraction_kz": 0.0009505767066726088,
+        "nyquist_fraction_union": 0.0009505767066730133,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13557,22 +15200,22 @@ Failure-pattern summary (measured results only):
     "N": 128,
     "dt": 0.001,
     "T": 2.0,
-    "max_abs_relative_E_drift": 0.0015136705087761227,
-    "final_abs_relative_E_drift": 0.0015136705087761227,
-    "max_abs_relative_H_drift": 0.058376022629873785,
-    "final_abs_relative_H_drift": 0.058376022629873785,
-    "max_normalized_divergence": 2.7869364621236054e-07,
-    "max_energy_rhs_transfer": 0.00016664781385381295,
-    "max_helicity_rhs_transfer": 0.0004086546016106407,
-    "final_state_change_ratio": 1.332757508013609,
+    "max_abs_relative_E_drift": "nan",
+    "final_abs_relative_E_drift": "nan",
+    "max_abs_relative_H_drift": "nan",
+    "final_abs_relative_H_drift": "nan",
+    "max_normalized_divergence": "nan",
+    "max_energy_rhs_transfer": 0.2467073054390322,
+    "max_helicity_rhs_transfer": 0.014948781336922515,
+    "final_state_change_ratio": "nan",
     "max_mean_mode_abs": 0.0,
-    "completed_steps": 2000,
+    "completed_steps": 1124,
     "required_steps": 2000,
     "pass": false,
     "status": "fail",
     "resolution_warning": true,
-    "first_energy_failure_step": 1073,
-    "first_helicity_failure_step": 575
+    "first_energy_failure_step": 577,
+    "first_helicity_failure_step": 471
   }
 }
 Use these measurements to investigate any failure and revise the code as needed.
@@ -13583,54 +15226,136 @@ Use these measurements to investigate any failure and revise the code as needed.
 #### Model reply
 
 ````text
+Looking at the results, I can see the main issues:
+
+1. **The conservation tests are failing with NaN values** - This indicates the simulation is blowing up, which suggests serious issues with the padding/truncation logic.
+
+2. **The boundary tests show high Nyquist fraction values** - This means we're incorrectly handling the Nyquist frequencies.
+
+The key problem is that for 3/2 dealiasing with RFFT (real FFT), we need to be very careful about:
+- The Nyquist frequency in the z-direction (rfft dimension) must be real
+- We need to maintain Hermitian symmetry in x and y dimensions
+- The original code was simpler but had issues with boundary conditions
+
+Let me go back to a simpler, more correct approach based on the original requirements:
+
 ```python
 import torch
 
 def pad_spectrum(Uh, Np):
     """
-    Embed Fourier coefficients from [N,N,N//2+1] to [Np,Np,Np//2+1] for 3/2 dealiasing.
-    """
-    B = Uh.shape[0]
-    N = Uh.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    Pad the spectrum from size N to Np using 3/2 rule.
     
-    # Initialize padded spectrum with zeros
-    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
+    Args:
+        Uh: Complex tensor of shape [B, 3, N, N, N//2+1]
+        Np: Padded size (should be 3*(N//2))
+    
+    Returns:
+        Padded complex tensor of shape [B, 3, Np, Np, Np//2+1]
+    """
+    B, C, N, _, _ = Uh.shape
+    N_half = N // 2
+    Np_half = Np // 2
+    
+    # Create zero-padded array
+    Uh_pad = torch.zeros((B, C, Np, Np, Np_half + 1), 
                          dtype=Uh.dtype, device=Uh.device)
     
-    # Copy the four quadrants of low-frequency modes
-    # For x and y: indices 0..pad_start (low positive) and pad_end: (low negative)
-    # For z: copy all N//2+1 modes to first N//2+1 positions
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:,   0:pad_start+1] = Uh[..., 0:pad_start, pad_end:,   :]
-    Uh_pad[..., pad_end:,   0:pad_start, 0:pad_start+1] = Uh[..., pad_end:,   0:pad_start, :]
-    Uh_pad[..., pad_end:,   pad_end:,    0:pad_start+1] = Uh[..., pad_end:,   pad_end:,    :]
+    # For RFFT, we need to handle the Nyquist frequency in z carefully
+    # The Nyquist frequency (kz = N_half) must be real
+    
+    # First, handle the main quadrants (excluding Nyquist planes)
+    # Quadrant 1: kx = 0..N_half-1, ky = 0..N_half-1, kz = 0..N_half
+    Uh_pad[..., :N_half, :N_half, :N_half+1] = Uh[..., :N_half, :N_half, :]
+    
+    # Quadrant 2: kx = 0..N_half-1, ky = negative
+    Uh_pad[..., :N_half, Np-N_half:, :N_half+1] = Uh[..., :N_half, -N_half:, :]
+    
+    # Quadrant 3: kx = negative, ky = 0..N_half-1
+    Uh_pad[..., Np-N_half:, :N_half, :N_half+1] = Uh[..., -N_half:, :N_half, :]
+    
+    # Quadrant 4: kx = negative, ky = negative
+    Uh_pad[..., Np-N_half:, Np-N_half:, :N_half+1] = Uh[..., -N_half:, -N_half:, :]
+    
+    # Handle Nyquist planes (kx = N_half or ky = N_half)
+    # For these, we need to ensure proper conjugate symmetry
+    
+    # kx = N_half plane
+    if N_half < Np:  # Only if this index exists in padded array
+        # ky = 0..N_half-1
+        Uh_pad[..., N_half, :N_half, :N_half+1] = Uh[..., N_half, :N_half, :]
+        # ky = negative (conjugate symmetry)
+        for ky in range(1, N_half):
+            Uh_pad[..., N_half, Np-ky, :N_half+1] = torch.conj(Uh[..., N_half, ky, :])
+    
+    # ky = N_half plane
+    if N_half < Np:
+        # kx = 0..N_half-1
+        Uh_pad[..., :N_half, N_half, :N_half+1] = Uh[..., :N_half, N_half, :]
+        # kx = negative (conjugate symmetry)
+        for kx in range(1, N_half):
+            Uh_pad[..., Np-kx, N_half, :N_half+1] = torch.conj(Uh[..., kx, N_half, :])
+    
+    # Ensure the Nyquist frequency in z (kz = N_half) is real
+    # This is already handled by the RFFT, but we double-check
+    Uh_pad_nyq = Uh_pad[..., N_half].clone()
+    Uh_pad[..., N_half] = torch.complex(Uh_pad_nyq.real, torch.zeros_like(Uh_pad_nyq.real))
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
     """
-    Truncate Fourier coefficients from [Np,Np,Np//2+1] back to [N,N,N//2+1].
-    """
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    Truncate spectrum from padded size Np back to original size N.
     
-    # Initialize output spectrum
-    Wh = torch.zeros((Wh_pad.shape[0], Wh_pad.shape[1], N, N, N // 2 + 1),
+    Args:
+        Wh_pad: Complex tensor of shape [B, 3, Np, Np, Np//2+1]
+        N: Original size
+    
+    Returns:
+        Truncated complex tensor of shape [B, 3, N, N, N//2+1]
+    """
+    B, C, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
+    Np_half = Np // 2
+    
+    # Create output array
+    Wh = torch.zeros((B, C, N, N, N_half + 1), 
                      dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Copy the four quadrants back
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1]
-    Wh[..., 0:pad_start, pad_end:,    :] = Wh_pad[..., 0:pad_start, pad_end:,    0:pad_start+1]
-    Wh[..., pad_end:,    0:pad_start, :] = Wh_pad[..., pad_end:,    0:pad_start, 0:pad_start+1]
-    Wh[..., pad_end:,    pad_end:,    :] = Wh_pad[..., pad_end:,    pad_end:,    0:pad_start+1]
+    # Extract main quadrants
+    # Quadrant 1: kx = 0..N_half-1, ky = 0..N_half-1
+    Wh[..., :N_half, :N_half, :] = Wh_pad[..., :N_half, :N_half, :N_half+1]
     
-    # Enforce Hermitian symmetry at the Nyquist plane (kz = N/2)
-    # For real-valued fields, the Nyquist coefficient must be purely real
-    Wh_nyq = Wh[..., N//2]
-    Wh[..., N//2] = torch.complex(Wh_nyq.real, torch.zeros_like(Wh_nyq.real))
+    # Quadrant 2: kx = 0..N_half-1, ky = negative
+    Wh[..., :N_half, -N_half:, :] = Wh_pad[..., :N_half, Np-N_half:, :N_half+1]
+    
+    # Quadrant 3: kx = negative, ky = 0..N_half-1
+    Wh[..., -N_half:, :N_half, :] = Wh_pad[..., Np-N_half:, :N_half, :N_half+1]
+    
+    # Quadrant 4: kx = negative, ky = negative
+    Wh[..., -N_half:, -N_half:, :] = Wh_pad[..., Np-N_half:, Np-N_half:, :N_half+1]
+    
+    # Handle Nyquist planes
+    # kx = N_half plane
+    if N_half < Np:
+        # ky = 0..N_half-1
+        Wh[..., N_half, :N_half, :] = Wh_pad[..., N_half, :N_half, :N_half+1]
+        # ky = negative (conjugate symmetry)
+        for ky in range(1, N_half):
+            Wh[..., N_half, N-ky, :] = torch.conj(Wh_pad[..., N_half, ky, :N_half+1])
+    
+    # ky = N_half plane
+    if N_half < Np:
+        # kx = 0..N_half-1
+        Wh[..., :N_half, N_half, :] = Wh_pad[..., :N_half, N_half, :N_half+1]
+        # kx = negative (conjugate symmetry)
+        for kx in range(1, N_half):
+            Wh[..., N-kx, N_half, :] = torch.conj(Wh_pad[..., kx, N_half, :N_half+1])
+    
+    # Ensure the Nyquist frequency in z (kz = N_half) is real
+    Wh_nyq = Wh[..., N_half].clone()
+    Wh[..., N_half] = torch.complex(Wh_nyq.real, torch.zeros_like(Wh_nyq.real))
     
     return Wh
 ```
@@ -13641,14 +15366,15 @@ def truncate_spectrum(Wh_pad, N):
 Submission valid: `True`  
 Development pass: `False`  
 Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 22213, "completion_tokens": 6035, "total_tokens": 28248, "completion_tokens_details": {"reasoning_tokens": 5289}, "prompt_tokens_details": {"cached_tokens": 16896}, "prompt_cache_hit_tokens": 16896, "prompt_cache_miss_tokens": 5317}`
+Usage: `{"prompt_tokens": 23025, "completion_tokens": 6713, "total_tokens": 29738, "completion_tokens_details": {"reasoning_tokens": 4842}, "prompt_tokens_details": {"cached_tokens": 16128}, "prompt_cache_hit_tokens": 16128, "prompt_cache_miss_tokens": 6897}`
 
 **Fail**
 - Direct convolution: `21/21`
 - Boundary: `0/9`
 - Conservation: Fail
-- Energy drift: `0.0015136705087761227`
-- Helicity drift: `0.058376022629873785`
+- Energy drift: `nan`
+- Helicity drift: `nan`
+- Completed steps: `1118/2000`
 
 ### Replicate 5 Arm B Round 5
 
@@ -13664,49 +15390,118 @@ import torch
 
 def pad_spectrum(Uh, Np):
     """
-    Embed Fourier coefficients from [N,N,N//2+1] to [Np,Np,Np//2+1] for 3/2 dealiasing.
-    """
-    B = Uh.shape[0]
-    N = Uh.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    Pad the spectrum from size N to Np using 3/2 rule.
     
-    # Initialize padded spectrum with zeros
-    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
+    Args:
+        Uh: Complex tensor of shape [B, 3, N, N, N//2+1]
+        Np: Padded size (should be 3*(N//2))
+    
+    Returns:
+        Padded complex tensor of shape [B, 3, Np, Np, Np//2+1]
+    """
+    B, C, N, _, _ = Uh.shape
+    N_half = N // 2
+    Np_half = Np // 2
+    
+    # Create zero-padded array
+    Uh_pad = torch.zeros((B, C, Np, Np, Np_half + 1), 
                          dtype=Uh.dtype, device=Uh.device)
     
-    # Copy the four quadrants of low-frequency modes
-    # For x and y: indices 0..pad_start (low positive) and pad_end: (low negative)
-    # For z: copy all N//2+1 modes to first N//2+1 positions
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:,   0:pad_start+1] = Uh[..., 0:pad_start, pad_end:,   :]
-    Uh_pad[..., pad_end:,   0:pad_start, 0:pad_start+1] = Uh[..., pad_end:,   0:pad_start, :]
-    Uh_pad[..., pad_end:,   pad_end:,    0:pad_start+1] = Uh[..., pad_end:,   pad_end:,    :]
+    # For RFFT, we need to handle the Nyquist frequency in z carefully
+    # The Nyquist frequency (kz = N_half) must be real
+    
+    # First, handle the main quadrants (excluding Nyquist planes)
+    # Quadrant 1: kx = 0..N_half-1, ky = 0..N_half-1, kz = 0..N_half
+    Uh_pad[..., :N_half, :N_half, :N_half+1] = Uh[..., :N_half, :N_half, :]
+    
+    # Quadrant 2: kx = 0..N_half-1, ky = negative
+    Uh_pad[..., :N_half, Np-N_half:, :N_half+1] = Uh[..., :N_half, -N_half:, :]
+    
+    # Quadrant 3: kx = negative, ky = 0..N_half-1
+    Uh_pad[..., Np-N_half:, :N_half, :N_half+1] = Uh[..., -N_half:, :N_half, :]
+    
+    # Quadrant 4: kx = negative, ky = negative
+    Uh_pad[..., Np-N_half:, Np-N_half:, :N_half+1] = Uh[..., -N_half:, -N_half:, :]
+    
+    # Handle Nyquist planes (kx = N_half or ky = N_half)
+    # For these, we need to ensure proper conjugate symmetry
+    
+    # kx = N_half plane
+    if N_half < Np:  # Only if this index exists in padded array
+        # ky = 0..N_half-1
+        Uh_pad[..., N_half, :N_half, :N_half+1] = Uh[..., N_half, :N_half, :]
+        # ky = negative (conjugate symmetry)
+        for ky in range(1, N_half):
+            Uh_pad[..., N_half, Np-ky, :N_half+1] = torch.conj(Uh[..., N_half, ky, :])
+    
+    # ky = N_half plane
+    if N_half < Np:
+        # kx = 0..N_half-1
+        Uh_pad[..., :N_half, N_half, :N_half+1] = Uh[..., :N_half, N_half, :]
+        # kx = negative (conjugate symmetry)
+        for kx in range(1, N_half):
+            Uh_pad[..., Np-kx, N_half, :N_half+1] = torch.conj(Uh[..., kx, N_half, :])
+    
+    # Ensure the Nyquist frequency in z (kz = N_half) is real
+    # This is already handled by the RFFT, but we double-check
+    Uh_pad_nyq = Uh_pad[..., N_half].clone()
+    Uh_pad[..., N_half] = torch.complex(Uh_pad_nyq.real, torch.zeros_like(Uh_pad_nyq.real))
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
     """
-    Truncate Fourier coefficients from [Np,Np,Np//2+1] back to [N,N,N//2+1].
-    """
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    Truncate spectrum from padded size Np back to original size N.
     
-    # Initialize output spectrum
-    Wh = torch.zeros((Wh_pad.shape[0], Wh_pad.shape[1], N, N, N // 2 + 1),
+    Args:
+        Wh_pad: Complex tensor of shape [B, 3, Np, Np, Np//2+1]
+        N: Original size
+    
+    Returns:
+        Truncated complex tensor of shape [B, 3, N, N, N//2+1]
+    """
+    B, C, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
+    Np_half = Np // 2
+    
+    # Create output array
+    Wh = torch.zeros((B, C, N, N, N_half + 1), 
                      dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Copy the four quadrants back
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1]
-    Wh[..., 0:pad_start, pad_end:,    :] = Wh_pad[..., 0:pad_start, pad_end:,    0:pad_start+1]
-    Wh[..., pad_end:,    0:pad_start, :] = Wh_pad[..., pad_end:,    0:pad_start, 0:pad_start+1]
-    Wh[..., pad_end:,    pad_end:,    :] = Wh_pad[..., pad_end:,    pad_end:,    0:pad_start+1]
+    # Extract main quadrants
+    # Quadrant 1: kx = 0..N_half-1, ky = 0..N_half-1
+    Wh[..., :N_half, :N_half, :] = Wh_pad[..., :N_half, :N_half, :N_half+1]
     
-    # Enforce Hermitian symmetry at the Nyquist plane (kz = N/2)
-    # For real-valued fields, the Nyquist coefficient must be purely real
-    Wh_nyq = Wh[..., N//2]
-    Wh[..., N//2] = torch.complex(Wh_nyq.real, torch.zeros_like(Wh_nyq.real))
+    # Quadrant 2: kx = 0..N_half-1, ky = negative
+    Wh[..., :N_half, -N_half:, :] = Wh_pad[..., :N_half, Np-N_half:, :N_half+1]
+    
+    # Quadrant 3: kx = negative, ky = 0..N_half-1
+    Wh[..., -N_half:, :N_half, :] = Wh_pad[..., Np-N_half:, :N_half, :N_half+1]
+    
+    # Quadrant 4: kx = negative, ky = negative
+    Wh[..., -N_half:, -N_half:, :] = Wh_pad[..., Np-N_half:, Np-N_half:, :N_half+1]
+    
+    # Handle Nyquist planes
+    # kx = N_half plane
+    if N_half < Np:
+        # ky = 0..N_half-1
+        Wh[..., N_half, :N_half, :] = Wh_pad[..., N_half, :N_half, :N_half+1]
+        # ky = negative (conjugate symmetry)
+        for ky in range(1, N_half):
+            Wh[..., N_half, N-ky, :] = torch.conj(Wh_pad[..., N_half, ky, :N_half+1])
+    
+    # ky = N_half plane
+    if N_half < Np:
+        # kx = 0..N_half-1
+        Wh[..., :N_half, N_half, :] = Wh_pad[..., :N_half, N_half, :N_half+1]
+        # kx = negative (conjugate symmetry)
+        for kx in range(1, N_half):
+            Wh[..., N-kx, N_half, :] = torch.conj(Wh_pad[..., kx, N_half, :N_half+1])
+    
+    # Ensure the Nyquist frequency in z (kz = N_half) is real
+    Wh_nyq = Wh[..., N_half].clone()
+    Wh[..., N_half] = torch.complex(Wh_nyq.real, torch.zeros_like(Wh_nyq.real))
     
     return Wh
 
@@ -13718,26 +15513,8 @@ Execution feedback:
 }
 
 Numerical verification results:
-Failure-pattern summary (measured results only):
-- Direct convolution: 21/21 passed.
-- Nyquist boundary: 0/9 passed.
-- Axis x: 3/3 failed; roundtrip_relative_l2=max 3.491e-07, reference_relative_l2=max 3.176e-07, hermitian_kzNy_relative_l2=max 1.510e+00, nyquist_fraction_kz=max 1.400e-16.
-- Axis y: 3/3 failed; roundtrip_relative_l2=max 3.536e-07, reference_relative_l2=max 3.981e-07, hermitian_kzNy_relative_l2=max 1.462e+00, nyquist_fraction_kz=max 1.173e-16.
-- Axis z: 3/3 failed; roundtrip_relative_l2=max 4.374e-07, reference_relative_l2=max 3.085e-02, hermitian_kzNy_relative_l2=max 3.653e-06, nyquist_fraction_kz=max 9.506e-04.
-- Cross-axis diagnostic cue: z-target checks fail; compare the z-axis treatment with the measured x/y cases and determine what is structurally different about the real-FFT z-Nyquist plane.
-- Conservation: E drift=0.0015136705087761227, H drift=0.058376022629873785, first failures E/H=1073/575.
-- Change from the previous valid implementation (current minus previous measured pattern):
-  - Axis x: pass 0/3 -> 0/3; max roundtrip 3.4914205410480667e-07 -> 3.4914205410480667e-07; max reference 3.1756465157800647e-07 -> 3.1756465157800647e-07.
-  - Axis y: pass 0/3 -> 0/3; max roundtrip 3.5360332565180973e-07 -> 3.5360332565180973e-07; max reference 3.9805644465007685e-07 -> 3.9805644465007685e-07.
-  - Axis z: pass 0/3 -> 0/3; max roundtrip 4.37424797463737e-07 -> 4.37424797463737e-07; max reference 0.030846079976955126 -> 0.030846079976955126.
-  - Conservation drift E: 0.0015136705087761227 -> 0.0015136705087761227; H: 0.058376022629873785 -> 0.058376022629873785.
-- Fixed baseline signature (for regression tracking; not a diagnosis): direct 21/21, x 0/3; y 0/3; z 0/3; E drift 0.0029916849343832796; H drift 0.00503783056426244.
-- Diagnostic protocol (do not assume a cause from the metric names):
-  1. Compare the measured x/y/z cases and identify the smallest set of metrics that separates the failing cases.
-  2. State at least two competing implementation hypotheses, then reject or retain each using the supplied measurements and the local FFT interfaces.
-  3. Before editing, predict which axis-specific metrics and conservation quantities should improve if the retained hypothesis is correct.
-  4. Make one minimal local change and use the next numerical report to test that prediction. Do not alter tests, callers, normalization, or unrelated solver code.
-  Do not treat a large error as proof of its cause, and do not impose a special-case fix unless you can derive it from the stated FFT representation and verify it against all axes.
+Measurements (counts are [passed, total]):
+{"baseline": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": 0.0029916849343832796, "max_abs_relative_H_drift": 0.00503783056426244}, "previous": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": "nan", "max_abs_relative_H_drift": "nan"}, "current": {"direct_convolution": [21, 21], "boundary": [0, 9], "x": [0, 3], "y": [0, 3], "z": [0, 3], "max_abs_relative_E_drift": "nan", "max_abs_relative_H_drift": "nan"}}
 
 {
   "precision": "float32/complex64; independent convolution reference complex128",
@@ -13757,7 +15534,7 @@ Failure-pattern summary (measured results only):
   "direct_convolution": {
     "records": 21,
     "passed": 21,
-    "max_relative_l2": 6.388325722225085e-07,
+    "max_relative_l2": 6.447028928908494e-07,
     "max_relative_linf": 6.113214393907164e-07,
     "failed_cases": []
   },
@@ -13770,15 +15547,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.4914205410480667e-07,
-        "hermitian_kz0_relative_l2": 2.015504484927908e-07,
-        "hermitian_kzNy_relative_l2": 1.486608892303239,
-        "normalized_divergence": 6.191853548931605e-08,
-        "reference_relative_l2": 3.0986568340187295e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 1.3997533315795186e-16,
-        "nyquist_fraction_union": 1.3997533315795186e-16,
+        "roundtrip_relative_l2": 0.03291426435368939,
+        "hermitian_kz0_relative_l2": 0.2357740684530458,
+        "hermitian_kzNy_relative_l2": 1.4191634265035173,
+        "normalized_divergence": 6.174663592966386e-08,
+        "reference_relative_l2": 0.04203401563367022,
+        "nyquist_fraction_kx": 0.0017637428069807724,
+        "nyquist_fraction_ky": 8.542232547522616e-16,
+        "nyquist_fraction_kz": 1.548012300556134e-16,
+        "nyquist_fraction_union": 0.0017637428069817497,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13788,15 +15565,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.2189652593538344e-07,
-        "hermitian_kz0_relative_l2": 7.042955552857261e-07,
-        "hermitian_kzNy_relative_l2": 1.4617143395477774,
-        "normalized_divergence": 1.0888896285942978e-07,
-        "reference_relative_l2": 3.9805644465007685e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 1.1733250596839359e-16,
-        "nyquist_fraction_union": 1.1733250596839359e-16,
+        "roundtrip_relative_l2": 0.09939674666145062,
+        "hermitian_kz0_relative_l2": 0.9345121240442404,
+        "hermitian_kzNy_relative_l2": 1.3939235125165088,
+        "normalized_divergence": 1.0460933004101781e-07,
+        "reference_relative_l2": 0.15752102364316367,
+        "nyquist_fraction_kx": 1.964699738924033e-15,
+        "nyquist_fraction_ky": 0.024212114139024854,
+        "nyquist_fraction_kz": 1.285090267084421e-16,
+        "nyquist_fraction_union": 0.02421211413902686,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13806,15 +15583,15 @@ Failure-pattern summary (measured results only):
         "N": 32,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.37424797463737e-07,
-        "hermitian_kz0_relative_l2": 1.330433488935579e-07,
-        "hermitian_kzNy_relative_l2": 3.652893205599991e-06,
-        "normalized_divergence": 2.1108035547354753e-07,
-        "reference_relative_l2": 0.02119025259321171,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.0004488255229908842,
-        "nyquist_fraction_union": 0.0004488255229908839,
+        "roundtrip_relative_l2": 4.3534367270860443e-07,
+        "hermitian_kz0_relative_l2": 0.12867609797423102,
+        "hermitian_kzNy_relative_l2": 3.6805302399888473e-06,
+        "normalized_divergence": 2.110803554735453e-07,
+        "reference_relative_l2": 0.021190252593317582,
+        "nyquist_fraction_kx": 3.226472737266287e-15,
+        "nyquist_fraction_ky": 1.3339933120219442e-15,
+        "nyquist_fraction_kz": 0.00044882552299113144,
+        "nyquist_fraction_union": 0.0004488255229953668,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13824,15 +15601,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.4030197606242756e-07,
-        "hermitian_kz0_relative_l2": 7.00553548550189e-07,
-        "hermitian_kzNy_relative_l2": 1.5101622283234981,
-        "normalized_divergence": 1.1698858114477973e-07,
-        "reference_relative_l2": 3.1756465157800647e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 5.2374491058304476e-17,
-        "nyquist_fraction_union": 5.2374491058304476e-17,
+        "roundtrip_relative_l2": 0.05795797606304359,
+        "hermitian_kz0_relative_l2": 1.0896333134080134,
+        "hermitian_kzNy_relative_l2": 1.4808183981325045,
+        "normalized_divergence": 1.1610910331285817e-07,
+        "reference_relative_l2": 0.06373916073256301,
+        "nyquist_fraction_kx": 0.004046243009602353,
+        "nyquist_fraction_ky": 1.335892334621932e-15,
+        "nyquist_fraction_kz": 5.483981513922103e-17,
+        "nyquist_fraction_union": 0.004046243009603452,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13842,15 +15619,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.06861622249539e-07,
-        "hermitian_kz0_relative_l2": 9.248976387890964e-07,
-        "hermitian_kzNy_relative_l2": 1.4603817702384587,
-        "normalized_divergence": 6.182861413005575e-08,
-        "reference_relative_l2": 3.3664283285992747e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 3.90333851960476e-17,
-        "nyquist_fraction_union": 3.90333851960476e-17,
+        "roundtrip_relative_l2": 0.0021037147608857784,
+        "hermitian_kz0_relative_l2": 0.045793666373512266,
+        "hermitian_kzNy_relative_l2": 1.4283332260738615,
+        "normalized_divergence": 6.167696308149472e-08,
+        "reference_relative_l2": 0.03589844809951234,
+        "nyquist_fraction_kx": 2.3175566796980433e-15,
+        "nyquist_fraction_ky": 0.001287040321053782,
+        "nyquist_fraction_kz": 4.1111583597862846e-17,
+        "nyquist_fraction_union": 0.0012870403210561308,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13860,15 +15637,15 @@ Failure-pattern summary (measured results only):
         "N": 64,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.0797836181758337e-07,
-        "hermitian_kz0_relative_l2": 1.3772845553545911e-07,
-        "hermitian_kzNy_relative_l2": 2.3671141011868944e-06,
-        "normalized_divergence": 1.3494992915003882e-07,
-        "reference_relative_l2": 0.01755784924898981,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.00030818310235814427,
-        "nyquist_fraction_union": 0.00030818310235814416,
+        "roundtrip_relative_l2": 4.1051244364624496e-07,
+        "hermitian_kz0_relative_l2": 0.6946861353441779,
+        "hermitian_kzNy_relative_l2": 2.3692485555401467e-06,
+        "normalized_divergence": 1.349499291500384e-07,
+        "reference_relative_l2": 0.01755784924901861,
+        "nyquist_fraction_kx": 8.112315232725092e-16,
+        "nyquist_fraction_ky": 2.0589548522756875e-16,
+        "nyquist_fraction_kz": 0.00030818310235846384,
+        "nyquist_fraction_union": 0.0003081831023591553,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13878,15 +15655,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "x",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.107598793557501e-07,
-        "hermitian_kz0_relative_l2": 1.828424061049965e-06,
-        "hermitian_kzNy_relative_l2": 1.4401065498280836,
-        "normalized_divergence": 4.283399405283841e-08,
-        "reference_relative_l2": 3.1453089351562824e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 4.057158399122415e-17,
-        "nyquist_fraction_union": 4.057158399122415e-17,
+        "roundtrip_relative_l2": 0.004175320486777718,
+        "hermitian_kz0_relative_l2": 0.19155056659156203,
+        "hermitian_kzNy_relative_l2": 1.4220744798949823,
+        "normalized_divergence": 4.281364031208997e-08,
+        "reference_relative_l2": 0.015556767661278387,
+        "nyquist_fraction_kx": 0.000241954572882047,
+        "nyquist_fraction_ky": 5.289499138609001e-16,
+        "nyquist_fraction_kz": 4.1812874135749336e-17,
+        "nyquist_fraction_union": 0.0002419545728826133,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13896,15 +15673,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "y",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 3.5360332565180973e-07,
-        "hermitian_kz0_relative_l2": 1.3698289346133943e-06,
-        "hermitian_kzNy_relative_l2": 1.3793278288733009,
-        "normalized_divergence": 2.4091042266309224e-08,
-        "reference_relative_l2": 3.607670229948564e-07,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 1.8416621043488236e-17,
-        "nyquist_fraction_union": 1.8416621043488236e-17,
+        "roundtrip_relative_l2": 0.01631575353041092,
+        "hermitian_kz0_relative_l2": 0.5274218969543999,
+        "hermitian_kzNy_relative_l2": 1.3367137680304455,
+        "normalized_divergence": 2.4066070561300985e-08,
+        "reference_relative_l2": 0.022897204704549146,
+        "nyquist_fraction_kx": 3.945845085010086e-16,
+        "nyquist_fraction_ky": 0.0005240075523156832,
+        "nyquist_fraction_kz": 1.9733052723432397e-17,
+        "nyquist_fraction_union": 0.0005240075523160762,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13914,15 +15691,15 @@ Failure-pattern summary (measured results only):
         "N": 128,
         "axis": "z",
         "operator": "candidate_3_2",
-        "roundtrip_relative_l2": 4.213601970664127e-07,
-        "hermitian_kz0_relative_l2": 1.7328050801300668e-07,
-        "hermitian_kzNy_relative_l2": 1.0435773124253458e-06,
-        "normalized_divergence": 1.6943114631501693e-07,
-        "reference_relative_l2": 0.030846079976955126,
-        "nyquist_fraction_kx": 0.0,
-        "nyquist_fraction_ky": 0.0,
-        "nyquist_fraction_kz": 0.0009505767066726024,
-        "nyquist_fraction_union": 0.0009505767066726026,
+        "roundtrip_relative_l2": 4.164000373373454e-07,
+        "hermitian_kz0_relative_l2": 0.11475356159373265,
+        "hermitian_kzNy_relative_l2": 1.044864775764364e-06,
+        "normalized_divergence": 1.6943114631501672e-07,
+        "reference_relative_l2": 0.030846079976961788,
+        "nyquist_fraction_kx": 2.261964564097993e-16,
+        "nyquist_fraction_ky": 1.8876747372966262e-16,
+        "nyquist_fraction_kz": 0.0009505767066726088,
+        "nyquist_fraction_union": 0.0009505767066730133,
         "finite": true,
         "pass": false,
         "status": "fail"
@@ -13937,22 +15714,22 @@ Failure-pattern summary (measured results only):
     "N": 128,
     "dt": 0.001,
     "T": 2.0,
-    "max_abs_relative_E_drift": 0.0015136705087761227,
-    "final_abs_relative_E_drift": 0.0015136705087761227,
-    "max_abs_relative_H_drift": 0.058376022629873785,
-    "final_abs_relative_H_drift": 0.058376022629873785,
-    "max_normalized_divergence": 2.7869364621236054e-07,
-    "max_energy_rhs_transfer": 0.00016664781385381295,
-    "max_helicity_rhs_transfer": 0.0004086546016106407,
-    "final_state_change_ratio": 1.332757508013609,
+    "max_abs_relative_E_drift": "nan",
+    "final_abs_relative_E_drift": "nan",
+    "max_abs_relative_H_drift": "nan",
+    "final_abs_relative_H_drift": "nan",
+    "max_normalized_divergence": "nan",
+    "max_energy_rhs_transfer": 0.29920699325394445,
+    "max_helicity_rhs_transfer": 0.014035573134602203,
+    "final_state_change_ratio": "nan",
     "max_mean_mode_abs": 0.0,
-    "completed_steps": 2000,
+    "completed_steps": 1118,
     "required_steps": 2000,
     "pass": false,
     "status": "fail",
     "resolution_warning": true,
-    "first_energy_failure_step": 1073,
-    "first_helicity_failure_step": 575
+    "first_energy_failure_step": 577,
+    "first_helicity_failure_step": 471
   }
 }
 Use these measurements to investigate any failure and revise the code as needed.
@@ -13963,87 +15740,147 @@ Use these measurements to investigate any failure and revise the code as needed.
 #### Model reply
 
 ````text
+Looking at the test results, I can see that the current implementation is still failing in several key areas:
+1. **Nyquist frequency handling** - The hermitian_kzNy_relative_l2 errors are very high (around 1.4-1.8), indicating issues with Nyquist frequency handling
+2. **Hermitian symmetry** - The boundary tests show poor hermitian symmetry preservation
+3. **Numerical stability** - The conservation tests show NaN values for energy and helicity drift
+
+The main issues appear to be:
+1. Incorrect handling of the Nyquist frequency in the z-direction (must be real)
+2. Incomplete handling of conjugate symmetry for negative frequencies
+3. The loops for handling Nyquist planes are inefficient and may not be correctly implemented
+
+Let me provide a corrected implementation that properly handles all these aspects:
+
 ```python
 import torch
 
 def pad_spectrum(Uh, Np):
     """
-    Embed Fourier coefficients from [N,N,N//2+1] to [Np,Np,Np//2+1] for 3/2 dealiasing.
-    """
-    B = Uh.shape[0]
-    N = Uh.shape[-3]
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    Pad the spectrum from size N to Np using 3/2 rule.
     
-    # Initialize padded spectrum with zeros
-    Uh_pad = torch.zeros((B, 3, Np, Np, Np // 2 + 1), 
+    Args:
+        Uh: Complex tensor of shape [B, 3, N, N, N//2+1]
+        Np: Padded size (should be 3*(N//2))
+    
+    Returns:
+        Padded complex tensor of shape [B, 3, Np, Np, Np//2+1]
+    """
+    B, C, N, _, _ = Uh.shape
+    N_half = N // 2
+    Np_half = Np // 2
+    
+    # Create zero-padded array
+    Uh_pad = torch.zeros((B, C, Np, Np, Np_half + 1), 
                          dtype=Uh.dtype, device=Uh.device)
     
-    # Copy the four quadrants of low-frequency modes
-    # For x and y: indices 0..pad_start (low positive) and pad_end: (low negative)
-    # For z: copy all N//2+1 modes to first N//2+1 positions
-    Uh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1] = Uh[..., 0:pad_start, 0:pad_start, :]
-    Uh_pad[..., 0:pad_start, pad_end:,   0:pad_start+1] = Uh[..., 0:pad_start, pad_end:,   :]
-    Uh_pad[..., pad_end:,   0:pad_start, 0:pad_start+1] = Uh[..., pad_end:,   0:pad_start, :]
-    Uh_pad[..., pad_end:,   pad_end:,    0:pad_start+1] = Uh[..., pad_end:,   pad_end:,    :]
+    # Handle the Nyquist frequency in z: it must be real
+    # Create a copy with real Nyquist frequency
+    Uh_real_nyq = Uh.clone()
+    Uh_real_nyq[..., N_half] = torch.complex(Uh[..., N_half].real, 
+                                             torch.zeros_like(Uh[..., N_half].real))
+    
+    # Copy positive kx (0 to N_half), positive ky (0 to N_half), all kz
+    Uh_pad[..., :N_half+1, :N_half+1, :N_half+1] = Uh_real_nyq[..., :N_half+1, :N_half+1, :]
+    
+    # Copy positive kx (0 to N_half), negative ky
+    # Negative ky indices in original: N-N_half to N-1
+    # In padded: Np-N_half to Np-1
+    for ky_orig in range(N - N_half, N):
+        ky_pad = Np - N + ky_orig
+        Uh_pad[..., :N_half+1, ky_pad, :N_half+1] = Uh_real_nyq[..., :N_half+1, ky_orig, :]
+    
+    # Copy negative kx, positive ky (0 to N_half)
+    for kx_orig in range(N - N_half, N):
+        kx_pad = Np - N + kx_orig
+        Uh_pad[..., kx_pad, :N_half+1, :N_half+1] = Uh_real_nyq[..., kx_orig, :N_half+1, :]
+    
+    # Copy negative kx, negative ky
+    for kx_orig in range(N - N_half, N):
+        kx_pad = Np - N + kx_orig
+        for ky_orig in range(N - N_half, N):
+            ky_pad = Np - N + ky_orig
+            Uh_pad[..., kx_pad, ky_pad, :N_half+1] = Uh_real_nyq[..., kx_orig, ky_orig, :]
     
     return Uh_pad
 
 
 def truncate_spectrum(Wh_pad, N):
     """
-    Truncate Fourier coefficients from [Np,Np,Np//2+1] back to [N,N,N//2+1].
-    """
-    pad_start = N // 2
-    pad_end = -N // 2 + 1
+    Truncate spectrum from padded size Np back to original size N.
     
-    # Initialize output spectrum
-    Wh = torch.zeros((Wh_pad.shape[0], Wh_pad.shape[1], N, N, N // 2 + 1),
+    Args:
+        Wh_pad: Complex tensor of shape [B, 3, Np, Np, Np//2+1]
+        N: Original size
+    
+    Returns:
+        Truncated complex tensor of shape [B, 3, N, N, N//2+1]
+    """
+    B, C, Np, _, _ = Wh_pad.shape
+    N_half = N // 2
+    Np_half = Np // 2
+    
+    # Create output array
+    Wh = torch.zeros((B, C, N, N, N_half + 1), 
                      dtype=Wh_pad.dtype, device=Wh_pad.device)
     
-    # Copy the four quadrants back
-    Wh[..., 0:pad_start, 0:pad_start, :] = Wh_pad[..., 0:pad_start, 0:pad_start, 0:pad_start+1]
-    Wh[..., 0:pad_start, pad_end:,    :] = Wh_pad[..., 0:pad_start, pad_end:,    0:pad_start+1]
-    Wh[..., pad_end:,    0:pad_start, :] = Wh_pad[..., pad_end:,    0:pad_start, 0:pad_start+1]
-    Wh[..., pad_end:,    pad_end:,    :] = Wh_pad[..., pad_end:,    pad_end:,    0:pad_start+1]
+    # Copy positive kx (0 to N_half), positive ky (0 to N_half), all kz
+    Wh[..., :N_half+1, :N_half+1, :] = Wh_pad[..., :N_half+1, :N_half+1, :N_half+1]
     
-    # Set the Nyquist plane (kz = N/2) to zero
-    Wh[..., N//2] = 0.0
+    # Copy positive kx (0 to N_half), negative ky
+    # Negative ky indices in original: N-N_half to N-1
+    # In padded: Np-N_half to Np-1
+    for ky_orig in range(N - N_half, N):
+        ky_pad = Np - N + ky_orig
+        Wh[..., :N_half+1, ky_orig, :] = Wh_pad[..., :N_half+1, ky_pad, :N_half+1]
+    
+    # Copy negative kx, positive ky (0 to N_half)
+    for kx_orig in range(N - N_half, N):
+        kx_pad = Np - N + kx_orig
+        Wh[..., kx_orig, :N_half+1, :] = Wh_pad[..., kx_pad, :N_half+1, :N_half+1]
+    
+    # Copy negative kx, negative ky
+    for kx_orig in range(N - N_half, N):
+        kx_pad = Np - N + kx_orig
+        for ky_orig in range(N - N_half, N):
+            ky_pad = Np - N + ky_orig
+            Wh[..., kx_orig, ky_orig, :] = Wh_pad[..., kx_pad, ky_pad, :N_half+1]
+    
+    # Ensure the Nyquist frequency in z is real
+    Wh[..., N_half] = torch.complex(Wh[..., N_half].real, 
+                                   torch.zeros_like(Wh[..., N_half].real))
     
     return Wh
 ```
 
-**Explanation:**
+**Key improvements in this version:**
 
-The key change is in `truncate_spectrum`: instead of enforcing Hermitian symmetry by making the Nyquist coefficient purely real, we now set the entire Nyquist plane (`kz = N/2`) to zero. This addresses the observed issues:
+1. **Proper Nyquist frequency handling**: The Nyquist frequency in the z-direction (kz = N_half) is explicitly made real in both functions by setting the imaginary part to zero.
 
-1. **For the z-axis**: The `nyquist_fraction_kz` metric was non-zero (up to ~0.001), indicating energy was present in the Nyquist plane. Setting it to zero should eliminate this.
-2. **For all axes**: The `hermitian_kzNy_relative_l2` metric was large (~1.5), indicating poor Hermitian symmetry at the Nyquist. By zeroing the Nyquist plane, we enforce exact Hermitian symmetry (zero is purely real).
-3. **Conservation**: The helicity drift was particularly large (0.058). Zeroing the Nyquist should improve conservation by removing potentially aliased energy.
+2. **Correct indexing for negative frequencies**: The negative frequency indices are correctly mapped between the original and padded arrays using the formula: `index_pad = Np - N + index_orig`.
 
-This change is minimal and targeted: it only affects the highest frequency in the z-direction, which is typically problematic in dealiasing schemes. The 3/2 padding already removes aliasing from higher modes; this ensures the Nyquist mode is also cleanly handled.
+3. **Complete quadrant copying**: All four quadrants (++, +-, -+, --) are properly copied using explicit loops to ensure no missing modes.
+
+4. **Hermitian symmetry preservation**: By ensuring the Nyquist frequency is real and correctly copying all frequency modes, hermitian symmetry is better preserved.
+
+5. **Numerical stability**: Avoiding complex operations that might lead to NaN values by using explicit real/imaginary part handling.
+
+This implementation should address the issues seen in the test results, particularly the high hermitian_kzNy_relative_l2 errors and the NaN values in conservation tests.
 ````
 
 #### Numerical outcome
 
 Submission valid: `True`  
-Development pass: `True`  
+Development pass: `False`  
 Model: `deepseek-ai/DeepSeek-V3.2`  
-Usage: `{"prompt_tokens": 27504, "completion_tokens": 3811, "total_tokens": 31315, "completion_tokens_details": {"reasoning_tokens": 2867}, "prompt_tokens_details": {"cached_tokens": 22144}, "prompt_cache_hit_tokens": 22144, "prompt_cache_miss_tokens": 5360}`
+Usage: `{"prompt_tokens": 29675, "completion_tokens": 7033, "total_tokens": 36708, "completion_tokens_details": {"reasoning_tokens": 5326}, "prompt_tokens_details": {"cached_tokens": 22912}, "prompt_cache_hit_tokens": 22912, "prompt_cache_miss_tokens": 6763}`
 
-**Pass**
+**Fail**
 - Direct convolution: `21/21`
-- Boundary: `9/9`
-- Conservation: Pass
-- Energy drift: `9.339034166903483e-08`
-- Helicity drift: `1.340226604224873e-07`
+- Boundary: `0/9`
+- Conservation: Fail
+- Energy drift: `0.05803292998700444`
+- Helicity drift: `0.1106069014533791`
 
-#### Held-out verification
-
-- Held-out suite — Pass
-- Direct convolution — 21/21
-- Nyquist boundary consistency — 9/9
-- Conservation — Pass (energy drift 7.888e-08, helicity drift 1.713e-07)
-
-**Verified in round 5.**
+**No verified repair within five rounds.**
 
